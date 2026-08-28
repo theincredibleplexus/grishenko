@@ -1,0 +1,68 @@
+[submodule "rexglue/thirdparty/libmspack"]
+	path = rexglue/thirdparty/libmspack
+	url = https://github.com/kyz/libmspack.git
+[submodule "rexglue/thirdparty/glslang"]
+	path = rexglue/thirdparty/glslang
+	url = https://github.com/KhronosGroup/glslang.git
+[submodule "rexglue/thirdparty/FFmpeg"]
+	path = rexglue/thirdparty/FFmpeg
+	url = https://github.com/wmarti/FFmpeg.git
+	branch = xenia-ffmpeg-canary-full
+[submodule "rexglue/thirdparty/tomlplusplus"]
+	path = rexglue/thirdparty/tomlplusplus
+	url = https://github.com/marzer/tomlplusplus.git
+[submodule "rexglue/thirdparty/simde"]
+	path = rexglue/thirdparty/simde
+	url = https://github.com/simd-everywhere/simde.git
+[submodule "rexglue/thirdparty/xxHash"]
+	path = rexglue/thirdparty/xxHash
+	url = https://github.com/Cyan4973/xxHash.git
+[submodule "rexglue/thirdparty/spdlog"]
+	path = rexglue/thirdparty/spdlog
+	url = https://github.com/gabime/spdlog.git
+[submodule "rexglue/thirdparty/fmt"]
+	path = rexglue/thirdparty/fmt
+	url = https://github.com/fmtlib/fmt.git
+[submodule "rexglue/thirdparty/catch2"]
+	path = rexglue/thirdparty/catch2
+	url = https://github.com/catchorg/Catch2.git
+[submodule "rexglue/thirdparty/snappy"]
+	path = rexglue/thirdparty/snappy
+	url = https://github.com/google/snappy.git
+[submodule "rexglue/thirdparty/utfcpp"]
+	path = rexglue/thirdparty/utfcpp
+	url = https://github.com/nemtrif/utfcpp.git
+[submodule "rexglue/thirdparty/volk"]
+	path = rexglue/thirdparty/volk
+	url = https://github.com/zeux/volk.git
+[submodule "rexglue/thirdparty/vulkan-headers"]
+	path = rexglue/thirdparty/vulkan-headers
+	url = https://github.com/KhronosGroup/Vulkan-Headers.git
+[submodule "rexglue/thirdparty/vulkan-memory-allocator"]
+	path = rexglue/thirdparty/vulkan-memory-allocator
+	url = https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git
+[submodule "rexglue/thirdparty/imgui"]
+	path = rexglue/thirdparty/imgui
+	url = https://github.com/ocornut/imgui.git
+[submodule "rexglue/thirdparty/spirv-tools"]
+	path = rexglue/thirdparty/spirv-tools
+	url = https://github.com/KhronosGroup/SPIRV-Tools.git
+[submodule "rexglue/thirdparty/spirv-headers"]
+	path = rexglue/thirdparty/spirv-headers
+	url = https://github.com/KhronosGroup/SPIRV-Headers.git
+[submodule "rexglue/thirdparty/cli11"]
+	path = rexglue/thirdparty/cli11
+	url = https://github.com/CLIUtils/CLI11
+[submodule "rexglue/thirdparty/o1heap"]
+	path = rexglue/thirdparty/o1heap
+	url = https://github.com/pavel-kirienko/o1heap.git
+[submodule "rexglue/thirdparty/sdl3"]
+	path = rexglue/thirdparty/sdl3
+	url = https://github.com/libsdl-org/SDL
+	branch = release-3.4.x
+[submodule "rexglue/thirdparty/inja"]
+	path = rexglue/thirdparty/inja
+	url = https://github.com/pantor/inja.git
+[submodule "rexglue/thirdparty/tracy"]
+	path = rexglue/thirdparty/tracy
+	url = https://github.com/wolfpld/tracy.git
