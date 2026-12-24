@@ -524,6 +524,31 @@ TEST_CASE("cvar SaveConfig", "[cvar]") {
   }
 }
 
+TEST_CASE("cvar SaveConfig keeps text that holds backslashes and quotes", "[cvar]") {
+  rex::cvar::testing::ResetAllForTesting();
+
+  auto save_path = std::filesystem::temp_directory_path() / "test_save_config_escapes.toml";
+  std::filesystem::remove(save_path);
+
+  // A Windows folder, a name someone typed with a quote in it, and a tab.
+  const std::string awkward = "C:\\Users\\Player\\Games \"007\"\tend";
+  REQUIRE(rex::cvar::SetFlagByName("test_string_flag", awkward));
+  REXCVAR_SET(test_int32_flag, 778);
+
+  rex::cvar::SaveConfig(save_path);
+  REQUIRE(std::filesystem::exists(save_path));
+
+  rex::cvar::testing::ResetAllForTesting();
+  rex::cvar::LoadConfig(save_path);
+
+  // One awkward value must not cost the player every other setting.
+  CHECK(rex::cvar::LastLoadConfigStatus() == "ok");
+  CHECK(REXCVAR_GET(test_int32_flag) == 778);
+  CHECK(REXCVAR_GET(test_string_flag) == awkward);
+
+  std::filesystem::remove(save_path);
+}
+
 TEST_CASE("cvar ApplyEnvironment", "[cvar]") {
   rex::cvar::testing::ResetAllForTesting();
 

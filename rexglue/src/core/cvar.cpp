@@ -513,7 +513,7 @@ std::string SerializeToTOML() {
   for (const auto& entry : GetRegistryStorage()) {
     if (entry.getter() != entry.default_value) {
       if (entry.type == FlagType::String) {
-        result += entry.name + " = \"" + entry.getter() + "\"\n";
+        result += entry.name + " = \"" + EscapeTomlBasicString(entry.getter()) + "\"\n";
       } else {
         result += entry.name + " = " + entry.getter() + "\n";
       }
@@ -528,7 +528,7 @@ std::string SerializeToTOML(std::string_view category) {
   for (const auto& entry : GetRegistryStorage()) {
     if (entry.category == category && entry.getter() != entry.default_value) {
       if (entry.type == FlagType::String) {
-        result += entry.name + " = \"" + entry.getter() + "\"\n";
+        result += entry.name + " = \"" + EscapeTomlBasicString(entry.getter()) + "\"\n";
       } else {
         result += entry.name + " = " + entry.getter() + "\n";
       }
@@ -722,8 +722,7 @@ std::string SerializeForSave() {
       continue;
     }
     if (entry.type == FlagType::String) {
-      result += entry.name + " = \"" +
-                (g_has_save_baseline ? EscapeTomlBasicString(value) : value) + "\"\n";
+      result += entry.name + " = \"" + EscapeTomlBasicString(value) + "\"\n";
     } else {
       result += entry.name + " = " + value + "\n";
     }
