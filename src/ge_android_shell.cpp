@@ -144,6 +144,18 @@ void RequestQuit() {
   call.env()->CallVoidMethod(call.activity(), call.method());
 }
 
+bool GameOnScreen() {
+  ActivityCall call("game on screen", "gameOnScreen", "()Z");
+  if (!call.ready()) {
+    return true;
+  }
+  const jboolean on = call.env()->CallBooleanMethod(call.activity(), call.method());
+  if (call.env()->ExceptionCheck()) {
+    return true;  // reported and cleared on the way out
+  }
+  return on != JNI_FALSE;
+}
+
 }  // namespace ge::shell
 
 #endif  // __ANDROID__

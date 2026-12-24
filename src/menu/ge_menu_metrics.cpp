@@ -160,4 +160,12 @@ Hit HitTest(const Metrics& m, float x, float y, int sections, std::span<const bo
   return hit;
 }
 
+TrackDrag ClassifyTrackDrag(float dx, float dy, float slop) {
+  // Written so that a number that is not a number decides nothing.
+  if (!(slop >= 0) || !(dx * dx + dy * dy > slop * slop)) {
+    return TrackDrag::kUndecided;
+  }
+  return std::fabs(dx) > std::fabs(dy) ? TrackDrag::kSlide : TrackDrag::kScroll;
+}
+
 }  // namespace ge::menu

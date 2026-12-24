@@ -71,4 +71,11 @@ struct Hit {
 Hit HitTest(const Metrics& metrics, float x, float y, int sections,
             std::span<const bool> row_is_slider, bool list_open, int list_shown);
 
+// What a finger that went down on a slider's track is doing, from how far it
+// has travelled since (dx, dy). Until it has travelled more than slop nothing
+// is decided, and lifting it then is a tap on the track. After that, mostly
+// sideways moves the slider and anything else scrolls the page.
+enum class TrackDrag : uint8_t { kUndecided, kSlide, kScroll };
+TrackDrag ClassifyTrackDrag(float dx, float dy, float slop);
+
 }  // namespace ge::menu

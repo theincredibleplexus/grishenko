@@ -513,6 +513,11 @@ void Menu::Accept() {
       break;
     case RowKind::kText:
       text_ = row->setting != nullptr ? settings_.Get(row->setting) : "";
+      // A value saved by hand can be longer than the row lets anyone type; the
+      // text box is given room for the row's limit and no more.
+      if (row->max_len > 0 && text_.size() > static_cast<size_t>(row->max_len)) {
+        text_.resize(static_cast<size_t>(row->max_len));
+      }
       mode_ = Mode::kText;
       break;
   }
@@ -644,6 +649,9 @@ void Menu::ActivateRow(int row_index, Device device) {
   if (row_index < 0 || row_index >= RowCount()) {
     return;
   }
+  if (row_index == 0 && RestartShown() && restart_shown_for_ < kRestartGuardSeconds) {
+    return;  // it has only just appeared, where the row that was tapped used to be
+  }
   SetSelected(row_index);
   Accept();
   KeepInView();
@@ -755,6 +763,7 @@ void Menu::CommitText(std::string_view text) {
 }
 
 void Menu::Tick(double seconds) {
+  restart_shown_for_ = RestartShown() ? restart_shown_for_ + seconds : 0;
   if (mode_ != Mode::kCapturePad) {
     return;
   }

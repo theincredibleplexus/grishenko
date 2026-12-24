@@ -120,7 +120,9 @@ class GeMenuDialog : public rex::ui::ImGuiDialog {
     ImVec2 at{};
     int top = 0;         // the first row or list item in view when it went down
     bool moved = false;  // it travelled: a drag, not a tap
-    int slider_row = -1;
+    int slider_row = -1;  // it went down on this row's slider track
+    // What that finger turned out to be doing; nothing is changed before it is known.
+    ge::menu::TrackDrag track = ge::menu::TrackDrag::kUndecided;
   };
   Press press_;
   bool ignore_pointer_until_release_ = false;

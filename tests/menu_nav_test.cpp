@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "menu/ge_menu_back.h"
 #include "menu_test_support.h"
 
 using namespace ge::menu;
@@ -674,4 +675,98 @@ TEST_CASE("nav: numbers are read and written the same where the decimal mark is 
   CHECK(fraction == 0.75);
   CHECK(stepped == "0.55");
   CHECK(speed == "2.4");
+}
+
+// A value saved by hand can be longer than the row lets anyone type. What is
+// handed to the text box must already fit the row, or the box is given more
+// than it has room for.
+TEST_CASE("nav: a saved text longer than its row allows is cut when typing begins", "[nav]") {
+  FakeSettings s;
+  s.v["ge_username"] = std::string(40, 'x');
+  s.v["ge_online_server"] = std::string(79, 's');
+  s.v["ge_online_port"] = "-2147483648";
+  FakeActions a;
+  Menu menu(DefaultLayout(), DesktopEnv(), s, a);
+
+  for (const char* id : {"game.online.name", "game.online.server", "game.online.port"}) {
+    INFO(id);
+    REQUIRE(Select(menu, id));
+    const int limit = Selected(menu).row->max_len;
+    REQUIRE(limit > 0);
+    const std::string saved = s.v[Selected(menu).row->setting];
+    REQUIRE(saved.size() > static_cast<size_t>(limit));
+    menu.Handle(Input::kAccept, kKeys);
+    REQUIRE(menu.mode() == Menu::Mode::kText);
+    CHECK(menu.text() == saved.substr(0, static_cast<size_t>(limit)));
+    menu.Handle(Input::kBack, kKeys);  // looking changes nothing
+    CHECK(s.v[Selected(menu).row->setting] == saved);
+  }
+  CHECK(s.sets == 0);
+  CHECK(s.saves == 0);
+}
+
+// The restart row appears above the rows, so everything moves down one place
+// under the finger that made the change. A second tap in the same place must
+// not restart the game.
+TEST_CASE("nav: a tap where the restart row has just appeared does not restart", "[nav]") {
+  FakeSettings s;
+  s.v["resolution_scale"] = "1";
+  FakeActions a;
+  Menu menu(DefaultLayout(), HandheldEnv(), s, a);
+  menu.SelectSection(1, kTouch);
+  const int sharpness = IndexOf(menu, "picture.sharpness");
+  REQUIRE(sharpness >= 0);
+  menu.ActivateRow(sharpness, kTouch);
+  REQUIRE(menu.mode() == Menu::Mode::kList);
+  menu.PickOption(1);
+  REQUIRE(menu.rows()[0].restart_row);
+
+  menu.ActivateRow(0, kTouch);  // the same instant
+  CHECK(a.done.empty());
+  menu.Tick(Menu::kRestartGuardSeconds * 0.5);
+  menu.ActivateRow(0, kTouch);  // still too soon
+  CHECK(a.done.empty());
+  CHECK(std::string(Selected(menu).row->id) == "picture.sharpness");  // and nothing moved
+
+  menu.Tick(Menu::kRestartGuardSeconds * 0.5);
+  menu.ActivateRow(0, kTouch);  // it has been there to be seen
+  CHECK(a.done == std::vector<ActionId>{ActionId::kRestart});
+}
+
+// The row is new again each time it comes back, and a controller is not held
+// up: its highlight stays on the row that was changed, so reaching the restart
+// row takes a deliberate move.
+TEST_CASE("nav: the restart row's wait starts again when it reappears, and is for taps only", "[nav]") {
+  FakeSettings s;
+  s.v["resolution_scale"] = "1";
+  FakeActions a;
+  Menu menu(DefaultLayout(), HandheldEnv(), s, a);
+  REQUIRE(Select(menu, "picture.sharpness"));
+  menu.Handle(Input::kRight, kPad);
+  REQUIRE(menu.rows()[0].restart_row);
+  menu.Tick(Menu::kRestartGuardSeconds);
+  menu.Handle(Input::kLeft, kPad);  // changed back: the row goes
+  REQUIRE_FALSE(menu.rows()[0].restart_row);
+  menu.Tick(0.016);
+  menu.Handle(Input::kRight, kPad);  // and comes back
+  REQUIRE(menu.rows()[0].restart_row);
+
+  menu.ActivateRow(0, kTouch);
+  CHECK(a.done.empty());
+
+  MoveTo(menu, 0);
+  menu.Handle(Input::kAccept, kPad);
+  CHECK(a.done == std::vector<ActionId>{ActionId::kRestart});
+}
+
+// Android's Back, and Escape. Until the game's picture is up there is only a
+// loading or an error screen, drawn over where the menu would be: a menu opened
+// then cannot be seen, so Back leaves the game instead, as the error screen
+// tells the player to.
+TEST_CASE("back: it leaves before the game is on screen, and works the menu after", "[nav][back]") {
+  CHECK(WhatBackDoes(/*menu_open=*/false, /*game_on_screen=*/false) == BackAction::kLeaveGame);
+  CHECK(WhatBackDoes(false, true) == BackAction::kOpenMenu);
+  CHECK(WhatBackDoes(true, true) == BackAction::kStepBackInMenu);
+  // A menu that is open is always answered, whatever the screen is said to be.
+  CHECK(WhatBackDoes(true, false) == BackAction::kStepBackInMenu);
 }

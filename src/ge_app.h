@@ -38,6 +38,7 @@
 #include "ge_replay.h"
 #include "ge_touchpad.h"
 #include "menu/ge_menu_assets.h"
+#include "menu/ge_menu_back.h"
 
 #include "ge_build_info.h"  // generated: GE_APP_NAME / GE_APP_VERSION / GE_BUILD_ID
 
@@ -270,15 +271,25 @@ class GeApp : public rex::ReXApp {
     // Escape, and Android's Back (which the platform layer hands on as
     // Escape): opens the menu, and in an open menu goes back one level, closing
     // it from the top.
+    // Before the game's picture is up (Android: the shell's loading or error
+    // screen is over it) a menu could not be seen, so Back leaves the game.
     rex::ui::RegisterBind("bind_pause_menu", "Escape", "Pause menu", [this] {
-      if (menu_) {
-        menu_->OnBackKey();
-      } else {
+      const bool open = menu_ != nullptr;
+      switch (ge::menu::WhatBackDoes(open, open || ge::shell::GameOnScreen())) {
+        case ge::menu::BackAction::kStepBackInMenu:
+          menu_->OnBackKey();
+          break;
+        case ge::menu::BackAction::kOpenMenu:
 #if defined(__ANDROID__)
-        OpenPauseMenu(ge::menu::Device::kTouch);
+          OpenPauseMenu(ge::menu::Device::kTouch);
 #else
-        OpenPauseMenu(ge::menu::Device::kKeyboard);
+          OpenPauseMenu(ge::menu::Device::kKeyboard);
 #endif
+          break;
+        case ge::menu::BackAction::kLeaveGame:
+          app_context().CallInUIThreadDeferred(
+              [this] { LeaveGame("Back pressed before the game was on screen"); });
+          break;
       }
     });
     // Controller route into the same menu. This is the only way in on Android:
@@ -512,6 +523,11 @@ class GeApp : public rex::ReXApp {
   // device that asked, so the menu's hint bar names the right buttons.
   void OpenPauseMenu(ge::menu::Device opened_with) {
     if (menu_ || !imgui_drawer()) {
+      return;
+    }
+    if (!ge::shell::GameOnScreen()) {
+      // The controller's menu button during loading: it would open unseen.
+      REXKRNL_INFO("GEMENU not opened: the game is not on screen yet");
       return;
     }
     // The size the menu is drawn at, and what it has to draw with. One line a

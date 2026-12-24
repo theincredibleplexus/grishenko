@@ -40,10 +40,16 @@ void RequestChangeFolder();
 // process. Does not return when it works.
 void RequestQuit();
 
+// False while the shell's loading or error screen still covers the game, so
+// nothing drawn by the game (the pause menu) could be seen. True if the shell
+// cannot be asked.
+bool GameOnScreen();
+
 #else
 
 inline void SetMenuOpen(bool) {}
 inline void RequestQuit() {}
+inline bool GameOnScreen() { return true; }
 inline std::vector<int> RefreshRates() { return {}; }
 struct Size {
   int width = 0;

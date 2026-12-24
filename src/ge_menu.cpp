@@ -514,8 +514,8 @@ void GeMenuDialog::ReadKeyCapture(ImGuiIO& /*io*/) {
   menu_->CaptureKey(name);
 }
 
-// Mouse or finger: a tap acts where it lands, a drag on a slider moves it, and
-// a drag up or down the page scrolls it.
+// Mouse or finger: a tap acts where it lands, a drag along a slider moves it,
+// and a drag up or down the page scrolls it, wherever on the rows it began.
 void GeMenuDialog::ReadPointer(ImGuiIO& io, const Metrics& metrics) {
   const bool down = io.MouseDown[0];
   if (ignore_pointer_until_release_) {
@@ -553,9 +553,9 @@ void GeMenuDialog::ReadPointer(ImGuiIO& io, const Metrics& metrics) {
     press_.at = at;
     press_.top = view_top();
     if (press_.hit.kind == Hit::kSliderTrack && menu_->mode() == Menu::Mode::kBrowse) {
+      // Nothing changes yet: this may be the start of a scroll down the page.
       press_.slider_row = menu_->scroll_top() + press_.hit.index;
       menu_->NoteDevice(Device::kTouch);
-      menu_->SetSliderFraction(press_.slider_row, press_.hit.fraction);
     }
     return;
   }
@@ -564,15 +564,28 @@ void GeMenuDialog::ReadPointer(ImGuiIO& io, const Metrics& metrics) {
   }
 
   if (down) {
-    if (press_.slider_row >= 0) {
-      const Rect track = metrics.SliderTrack(press_.slider_row - menu_->scroll_top());
-      if (track.w() > 0) {
-        menu_->SetSliderFraction(press_.slider_row, (at.x - track.x0) / track.w());
-      }
-      return;
-    }
     const float dx = at.x - press_.at.x;
     const float dy = at.y - press_.at.y;
+    if (press_.slider_row >= 0) {
+      if (press_.track == ge::menu::TrackDrag::kUndecided) {
+        press_.track = ge::menu::ClassifyTrackDrag(dx, dy, 30 * metrics.u);
+        if (press_.track == ge::menu::TrackDrag::kUndecided) {
+          return;
+        }
+        if (press_.track == ge::menu::TrackDrag::kScroll) {
+          // From here it is a drag on the row, and the slider is left alone.
+          press_.slider_row = -1;
+          press_.hit.kind = Hit::kRow;
+        }
+      }
+      if (press_.slider_row >= 0) {
+        const Rect track = metrics.SliderTrack(press_.slider_row - menu_->scroll_top());
+        if (track.w() > 0) {
+          menu_->SetSliderFraction(press_.slider_row, (at.x - track.x0) / track.w());
+        }
+        return;
+      }
+    }
     if (!press_.moved && dx * dx + dy * dy > (30 * metrics.u) * (30 * metrics.u)) {
       press_.moved = true;
     }
@@ -595,6 +608,13 @@ void GeMenuDialog::ReadPointer(ImGuiIO& io, const Metrics& metrics) {
   const Press press = press_;
   press_ = {};
   if (press.slider_row >= 0) {
+    if (press.track == ge::menu::TrackDrag::kUndecided) {
+      // A tap on the track: the slider goes to where it was tapped.
+      const Hit hit = hit_at(at);
+      if (hit.kind == Hit::kSliderTrack && menu_->scroll_top() + hit.index == press.slider_row) {
+        menu_->SetSliderFraction(press.slider_row, hit.fraction);
+      }
+    }
     menu_->ReleaseSlider();
     return;
   }
@@ -648,13 +668,15 @@ void GeMenuDialog::DrawTextField(const Metrics& metrics) {
     return;
   }
   const ge::menu::Row& row = *rows[static_cast<size_t>(selected)].row;
+  // The text box is told it has this much room, so what is put in the buffer
+  // must never be longer: it copies the starting text into room of this size.
+  const size_t capacity =
+      std::min(sizeof(text_buf_), static_cast<size_t>(row.max_len > 0 ? row.max_len : 63) + 1);
   if (!text_open_) {
     text_open_ = true;
     text_focus_ = true;
-    std::snprintf(text_buf_, sizeof(text_buf_), "%s", menu_->text().c_str());
+    std::snprintf(text_buf_, capacity, "%s", menu_->text().c_str());
   }
-  const size_t capacity =
-      std::min(sizeof(text_buf_), static_cast<size_t>(row.max_len > 0 ? row.max_len : 63) + 1);
   const Rect field = TextFieldRect(metrics);
   const ge::menu::Fonts& fonts = ge::menu::GetFonts();
   const float size = metrics.body_size;

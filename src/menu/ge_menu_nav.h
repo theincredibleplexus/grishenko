@@ -67,6 +67,11 @@ class Menu {
  public:
   static constexpr int kVisibleRows = 6;
   static constexpr double kCaptureSeconds = 5.0;
+  // How long the restart row has to have been showing before a tap on it
+  // counts. It appears above the rows, so they move down one place under the
+  // finger that made the change; a second tap in the same place is not a
+  // request to restart.
+  static constexpr double kRestartGuardSeconds = 1.0;
 
   enum class Mode : uint8_t {
     kBrowse,
@@ -158,6 +163,7 @@ class Menu {
   int list_top_ = 0;
   std::string text_;
   double capture_elapsed_ = 0;
+  double restart_shown_for_ = 0;  // seconds the restart row has been showing
   bool slider_unsaved_ = false;
   bool close_requested_ = false;
   Device last_device_ = Device::kPad;

@@ -202,3 +202,22 @@ TEST_CASE("metrics: a screen with no size is survived", "[metrics]") {
     CHECK(std::isfinite(hit.fraction));
   }
 }
+
+// A finger that goes down on a slider's track may be about to move the slider
+// or to scroll the page. Nothing is decided until it has travelled; then the
+// way it went says which.
+TEST_CASE("metrics: a finger on a slider's track slides it or scrolls the page, by its direction",
+          "[metrics]") {
+  const float slop = 30;
+  CHECK(ClassifyTrackDrag(0, 0, slop) == TrackDrag::kUndecided);
+  CHECK(ClassifyTrackDrag(20, -20, slop) == TrackDrag::kUndecided);  // 28 travelled
+  CHECK(ClassifyTrackDrag(31, 0, slop) == TrackDrag::kSlide);
+  CHECK(ClassifyTrackDrag(-45, 20, slop) == TrackDrag::kSlide);
+  CHECK(ClassifyTrackDrag(0, 31, slop) == TrackDrag::kScroll);
+  CHECK(ClassifyTrackDrag(20, -45, slop) == TrackDrag::kScroll);
+  CHECK(ClassifyTrackDrag(-30, 30, slop) == TrackDrag::kScroll);  // a tie scrolls: that changes no setting
+  // Numbers that are not numbers decide nothing.
+  CHECK(ClassifyTrackDrag(std::nanf(""), 40, slop) == TrackDrag::kUndecided);
+  CHECK(ClassifyTrackDrag(40, std::nanf(""), slop) == TrackDrag::kUndecided);
+  CHECK(ClassifyTrackDrag(40, 0, std::nanf("")) == TrackDrag::kUndecided);
+}

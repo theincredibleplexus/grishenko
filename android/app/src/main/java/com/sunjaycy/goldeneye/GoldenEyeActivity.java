@@ -343,6 +343,16 @@ public class GoldenEyeActivity extends NativeActivity {
     }
 
     /**
+     * Whether the game's own picture is what the player sees: false while the
+     * loading screen, or the error it turns into, is still over it. Called
+     * from native code (ge::shell::GameOnScreen) so that Back leaves the game
+     * then, where a pause menu would open unseen underneath.
+     */
+    public boolean gameOnScreen() {
+        return renderLive;
+    }
+
+    /**
      * Tell the shell the pause menu has opened or closed. Called from native
      * code (ge::shell::SetMenuOpen). The on-screen controls sit above the
      * game's picture, so they would cover the menu and take its taps.
