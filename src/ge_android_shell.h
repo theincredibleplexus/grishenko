@@ -1,0 +1,57 @@
+// ge - ReXGlue Recompiled Project
+//
+// The game asking things of its Android shell (GoldenEyeActivity): the pause
+// menu being up, the refresh rates the screen offers, and changing the game
+// folder. Everywhere else these do nothing.
+//
+// Call from the UI thread. A call that cannot be made logs one
+// `GESHELL <what> failed: <step>` line and is otherwise harmless.
+
+#pragma once
+
+#include <vector>
+
+namespace ge::shell {
+
+#if defined(__ANDROID__)
+
+// Tells the shell the pause menu has opened or closed, so the on-screen touch
+// controls get out of its way and come back afterwards.
+void SetMenuOpen(bool open);
+
+// The refresh rates the screen offers at its current size, in Hz, ascending.
+// Empty if they cannot be read.
+std::vector<int> RefreshRates();
+
+// The screen's size in real pixels, long side first; {0, 0} if it cannot be
+// read. For the moment before the game has a surface of its own to measure.
+struct Size {
+  int width = 0;
+  int height = 0;
+};
+Size ScreenSize();
+
+// Closes the game and opens the setup screen to choose the game folder again.
+// Does not return when it works: the shell ends the process once the setup
+// screen is on its way.
+void RequestChangeFolder();
+
+// Closes the game's screen, takes it off the recent-apps list and ends the
+// process. Does not return when it works.
+void RequestQuit();
+
+#else
+
+inline void SetMenuOpen(bool) {}
+inline void RequestQuit() {}
+inline std::vector<int> RefreshRates() { return {}; }
+struct Size {
+  int width = 0;
+  int height = 0;
+};
+inline Size ScreenSize() { return {}; }
+inline void RequestChangeFolder() {}
+
+#endif
+
+}  // namespace ge::shell

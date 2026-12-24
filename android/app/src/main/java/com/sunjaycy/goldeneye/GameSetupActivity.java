@@ -88,6 +88,12 @@ public class GameSetupActivity extends Activity {
         "files/texture/ammo_icon_9mm/default.rba",
     };
 
+    /**
+     * Set by the game's "Change game folder": show this screen even though a
+     * folder is already set, and offer to keep it.
+     */
+    static final String EXTRA_CHANGE_FOLDER = "change_folder";
+
     private static final int REQ_ALL_FILES = 1001;
     private static final int REQ_PICK_TREE = 1002;
 
@@ -102,7 +108,10 @@ public class GameSetupActivity extends Activity {
         // and when it does the user should land back here rather than on the
         // native "missing files" error screen with no way to fix it.
         String rejected = readRejectionSummary();
-        if (rejected == null && resolveGameRoot() != null) {
+        final boolean haveFolder = resolveGameRoot() != null;
+        final boolean changing = getIntent() != null
+                && getIntent().getBooleanExtra(EXTRA_CHANGE_FOLDER, false);
+        if (rejected == null && haveFolder && !changing) {
             if (offerRecoveryIfNeeded()) {
                 return;
             }
@@ -111,7 +120,12 @@ public class GameSetupActivity extends Activity {
             launchGame(false);
             return;
         }
-        buildUi();
+        if (changing) {
+            ShellLog.init(getExternalFilesDir(null));
+            ShellLog.i(TAG, "setup screen shown to change the game folder (current folder "
+                    + (haveFolder ? "usable" : "not usable") + ")");
+        }
+        buildUi(changing && haveFolder && rejected == null);
         if (rejected != null) {
             setStatus(rejected);
         }
@@ -375,7 +389,11 @@ public class GameSetupActivity extends Activity {
 
     // --- UI ----------------------------------------------------------------
 
-    private void buildUi() {
+    /**
+     * @param offerKeep the screen was opened from the game to change a folder
+     *                  that works: say so, and offer to keep it
+     */
+    private void buildUi(boolean offerKeep) {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setBackgroundColor(Color.BLACK);
@@ -385,7 +403,7 @@ public class GameSetupActivity extends Activity {
         col.addView(text("GoldenEye 007", 22, Color.WHITE, true));
         col.addView(spacer(dp(12)));
         col.addView(text(
-            "No game files found.\n\n"
+            (offerKeep ? "Change game folder.\n\n" : "No game files found.\n\n")
             + "This app ships no game data — you supply your own GoldenEye 007 "
             + "(Xbox 360 / XBLA) dump.\n\n"
             + "1. Copy the dump anywhere on this device's storage (e.g. a "
@@ -402,6 +420,17 @@ public class GameSetupActivity extends Activity {
         choose.setText("Select game folder");
         choose.setOnClickListener(v -> onChooseClicked());
         col.addView(choose);
+
+        if (offerKeep) {
+            col.addView(spacer(dp(8)));
+            Button keep = new Button(this);
+            keep.setText("Keep current folder");
+            keep.setOnClickListener(v -> {
+                ShellLog.i(TAG, "keeping the current game folder");
+                launchGame(false);
+            });
+            col.addView(keep);
+        }
 
         col.addView(spacer(dp(16)));
         status = text("", 13, 0xFFFFAA55, false);

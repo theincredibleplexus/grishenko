@@ -28,6 +28,7 @@
 #include <string>
 #include <thread>
 
+#include "ge_android_shell.h"
 #include "ge_dualscreen.h"
 #include "ge_fps.h"
 #include "ge_menu.h"
@@ -243,11 +244,19 @@ class GeApp : public rex::ReXApp {
     if (window()) {
       width = window()->GetActualPhysicalWidth();
       height = window()->GetActualPhysicalHeight();
-      if (width > 0 && height > 0) {
-        u = std::min(static_cast<float>(height) / 1080.0f, static_cast<float>(width) / 1920.0f);
-      }
     }
     REXKRNL_INFO("GEMENU fonts: window is {}x{}", width, height);
+    if (width == 0 || height == 0) {
+      // On Android the game has no surface yet at this point; the screen it
+      // will fill is the measure.
+      const ge::shell::Size screen = ge::shell::ScreenSize();
+      width = static_cast<uint32_t>(screen.width);
+      height = static_cast<uint32_t>(screen.height);
+      REXKRNL_INFO("GEMENU fonts: screen is {}x{}", width, height);
+    }
+    if (width > 0 && height > 0) {
+      u = std::min(static_cast<float>(height) / 1080.0f, static_cast<float>(width) / 1920.0f);
+    }
     ge::menu::ConfigureFonts(atlas, u);
   }
 
@@ -339,7 +348,7 @@ class GeApp : public rex::ReXApp {
     // invoked from a guest thread once ge_bench_exit finishes a replay.
     ge::ReplayInit(user_data_root(), [this] {
       // ge_bench_exit exists so an on-device run can quit itself unattended.
-      app_context().CallInUIThreadDeferred([this] { LeaveNow("replay finished"); });
+      app_context().CallInUIThreadDeferred([this] { LeaveGame("replay finished"); });
     });
     return ge::RunStartupAssetCheck(game_data_root(), user_data_root(),
                                     app_context());
@@ -532,7 +541,17 @@ class GeApp : public rex::ReXApp {
     cb.has_second_screen = [] { return ge::DualScreen::Get().HasSecondaryDisplay(); };
     // Deferred to the UI thread: never leave from inside the paint.
     cb.on_quit = [this] {
-      app_context().CallInUIThreadDeferred([this] { LeaveNow("quit chosen in the menu"); });
+      app_context().CallInUIThreadDeferred([this] { LeaveGame("quit chosen in the menu"); });
+    };
+    cb.menu_visible = [](bool visible) { ge::shell::SetMenuOpen(visible); };
+    cb.refresh_rates = [] { return ge::shell::RefreshRates(); };
+    cb.request_change_folder = [this] {
+      // The menu has already saved the settings. Deferred for the same reason
+      // as a restart: never leave from inside the paint.
+      app_context().CallInUIThreadDeferred([this] {
+        ge::shell::RequestChangeFolder();  // does not return when it works
+        LeaveGame("change game folder");
+      });
     };
     cb.get_fullscreen = [this] { return window() && window()->IsFullscreen(); };
     cb.request_fullscreen = [this](bool v) {
@@ -572,7 +591,7 @@ class GeApp : public rex::ReXApp {
       // inside the paint (same reason as request_fullscreen).
       app_context().CallInUIThreadDeferred([this] {
         ge::LaunchSelfDetached();
-        LeaveNow("restart to apply");
+        LeaveGame("restart to apply");
       });
     };
     ge::SetMouselookSuppressed(true);  // freeze mouse-look + free the cursor while the menu is up
@@ -582,22 +601,31 @@ class GeApp : public rex::ReXApp {
     menu_ = new GeMenuDialog(imgui_drawer(), std::move(cb), opened_with);
   }
 
-  // Ends the process. UI thread only, and never from inside a paint.
+  // Ends the game because the menu asked for it (quit, restart, change
+  // folder). UI thread only, and never from inside a paint.
+  // Leaves the game for good. UI thread only, and never from inside a paint.
   //
   // Mirrors ReXApp::OnClosing's hard-exit tail (SDK src/ui/rex_app.cpp)
   // instead of QuitFromUIThread(): normal subsystem teardown can deadlock on a
   // host lock still held by a straggler guest thread that TerminateTitle's
-  // cooperative drain deliberately leaves running. When it does, the window
-  // stays up, dead, and the process never ends.
-  [[noreturn]] void LeaveNow(const char* why) {
+  // cooperative drain deliberately leaves running. When it does on a desktop,
+  // the window stays up, dead, and the process never ends.
+  //
+  // On Android QuitFromUIThread() is worse still: it stops this thread's event
+  // loop while Android is waiting for that loop to answer "pause", so the
+  // activity never reaches onDestroy and the process stays behind, unseen,
+  // with the game's threads still running. There the shell closes the screen,
+  // takes the game off the recent-apps list and ends the process itself.
+  [[noreturn]] void LeaveGame(const char* why) {
+    REXKRNL_INFO("GEAPP leaving: {}", why);
     if (runtime() && runtime()->kernel_state()) {
       runtime()->kernel_state()->TerminateTitle();
     }
     if (runtime() && runtime()->graphics_system()) {
       runtime()->graphics_system()->PersistCaches();
     }
-    REXKRNL_INFO("GEAPP leaving: {}", why);
     rex::FlushLogging();
+    ge::shell::RequestQuit();  // Android: does not return when it works
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
     std::_Exit(0);
   }

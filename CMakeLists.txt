@@ -48,6 +48,7 @@ set(GE_SOURCES
 if(ANDROID)
     list(APPEND GE_SOURCES src/ge_android_ds.cpp)
     list(APPEND GE_SOURCES src/ge_android_touch.cpp)  # on-screen touch-controls JNI
+    list(APPEND GE_SOURCES src/ge_android_shell.cpp)  # the game asking things of its Android shell
 endif()
 
 if(WIN32)

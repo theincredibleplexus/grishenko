@@ -99,6 +99,8 @@ public class GoldenEyeActivity extends NativeActivity {
     private static final int RENDER_THRESHOLD = 65;
 
     private volatile boolean relaunching;
+    /** The pause menu is up (set from native code through setMenuOpen). */
+    private volatile boolean menuOpen;
     private volatile boolean stopWatchdog;
 
     /** True while a game screen exists in this process (see GameLaunch). */
@@ -291,6 +293,106 @@ public class GoldenEyeActivity extends NativeActivity {
             BootState.write(bootStateFile, 0);  // deliberate, not a failed boot
         }
         relaunchSelf(0);
+    }
+
+    /**
+     * Close the game and open the setup screen so another game folder can be
+     * chosen. Called from native code (ge::shell::RequestChangeFolder) for the
+     * pause menu's "Change game folder", after the settings have been saved.
+     * Does not return: the process ends once the setup screen is queued, the
+     * same way a restart does it.
+     */
+    public void requestChangeFolder() {
+        ShellDiag.log("change of game folder requested by the game");
+        if (bootStateFile != null) {
+            BootState.write(bootStateFile, 0);  // deliberate, not a failed boot
+        }
+        Intent intent = new Intent(this, GameSetupActivity.class);
+        intent.putExtra(GameSetupActivity.EXTRA_CHANGE_FOLDER, true);
+        replaceProcessWith(intent);
+    }
+
+    /**
+     * Close the game for good. Called from native code (ge::shell::RequestQuit)
+     * for the pause menu's "Quit game", after the settings have been saved and
+     * the game's own threads told to stop. Does not return.
+     *
+     * <p>The game cannot simply finish its screen and wait to be destroyed:
+     * once the native side stops answering, Android never gets as far as
+     * onDestroy, and the process stayed behind, unseen, with the screen gone.
+     * So the screen is closed and taken off the recent-apps list, and then the
+     * process is ended here.
+     */
+    public void requestQuit() {
+        ShellDiag.log("quit requested by the game");
+        if (bootStateFile != null) {
+            BootState.write(bootStateFile, 0);  // deliberate, not a failed boot
+        }
+        relaunching = true;  // stands the boot watchdog down
+        gameAlive = false;
+        try {
+            runOnUiThread(this::finishAndRemoveTask);
+        } catch (Throwable t) {
+            Log.e(TAG, "closing the game screen failed", t);
+        }
+        try {
+            Thread.sleep(300);
+        } catch (InterruptedException ignored) {
+        }
+        ShellDiag.log("quit -> ending process");
+        endProcess();
+    }
+
+    /**
+     * Tell the shell the pause menu has opened or closed. Called from native
+     * code (ge::shell::SetMenuOpen). The on-screen controls sit above the
+     * game's picture, so they would cover the menu and take its taps.
+     */
+    public void setMenuOpen(boolean open) {
+        menuOpen = open;
+        runOnUiThread(this::updateTouchControls);
+    }
+
+    /**
+     * The screen's size in real pixels, long side first, or two zeroes if it
+     * cannot be read. Called from native code (ge::shell::ScreenSize) while the
+     * menu's fonts are made, which is before the game has a surface to measure.
+     */
+    public int[] screenSize() {
+        try {
+            Display.Mode mode = getWindowManager().getDefaultDisplay().getMode();
+            int a = mode.getPhysicalWidth();
+            int b = mode.getPhysicalHeight();
+            return new int[] {Math.max(a, b), Math.min(a, b)};
+        } catch (Throwable t) {
+            ShellDiag.warn("could not read the screen's size: " + t);
+            return new int[] {0, 0};
+        }
+    }
+
+    /**
+     * The refresh rates the screen offers at the size it is running at, in Hz,
+     * ascending. Called from native code (ge::shell::RefreshRates) to fill the
+     * menu's "Screen refresh" choices. Empty if they cannot be read.
+     */
+    public int[] supportedRefreshRates() {
+        try {
+            Display display = getWindowManager().getDefaultDisplay();
+            Display.Mode current = display.getMode();
+            Display.Mode[] modes = display.getSupportedModes();
+            float[] rates = new float[modes.length];
+            int n = 0;
+            for (Display.Mode mode : modes) {
+                if (mode.getPhysicalWidth() == current.getPhysicalWidth()
+                        && mode.getPhysicalHeight() == current.getPhysicalHeight()) {
+                    rates[n++] = mode.getRefreshRate();
+                }
+            }
+            return RefreshRates.fromModes(java.util.Arrays.copyOf(rates, n));
+        } catch (Throwable t) {
+            ShellDiag.warn("could not read the screen's refresh rates: " + t);
+            return new int[0];
+        }
     }
 
     /**
@@ -538,11 +640,16 @@ public class GoldenEyeActivity extends NativeActivity {
      * process. (Same idea as ProcessPhoenix.)
      */
     private void relaunchSelf(int nextAttempt) {
+        Intent intent = new Intent(this, GoldenEyeActivity.class);
+        intent.putExtra(ATTEMPT_EXTRA, nextAttempt);
+        replaceProcessWith(intent);
+    }
+
+    /** Queue the given screen in a fresh task, then end this process. Does not return. */
+    private void replaceProcessWith(Intent intent) {
         relaunching = true;
         try {
-            Intent intent = new Intent(this, GoldenEyeActivity.class);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-            intent.putExtra(ATTEMPT_EXTRA, nextAttempt);
             startActivity(intent);
         } catch (Throwable t) {
             Log.e(TAG, "relaunch failed", t);
@@ -817,24 +924,16 @@ public class GoldenEyeActivity extends NativeActivity {
     }
 
     /**
-     * Show or hide the touch overlay per ge_touch_controls (auto|on|off) and
-     * controller presence. Gated on renderLive so it never fights the boot
+     * Show or hide the touch overlay per ge_touch_controls (auto|on|off),
+     * controller presence and whether the pause menu is up
+     * (TouchOverlayPolicy). Gated on renderLive so it never fights the boot
      * visuals / precedes native JNI registration. Main-thread only.
      */
     private void updateTouchControls() {
         if (!renderLive) {
             return;
         }
-        String mode = touchControlsMode();
-        boolean show;
-        if ("off".equalsIgnoreCase(mode)) {
-            show = false;
-        } else if ("on".equalsIgnoreCase(mode)) {
-            show = true;
-        } else {
-            show = !hasGamepad();  // "auto"
-        }
-        if (show) {
+        if (TouchOverlayPolicy.shouldShow(touchControlsMode(), hasGamepad(), menuOpen)) {
             addTouchOverlay();
         } else {
             removeTouchOverlay();
