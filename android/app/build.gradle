@@ -1,3 +1,10 @@
+import java.awt.BasicStroke
+import java.awt.Color
+import java.awt.RenderingHints
+import java.awt.geom.Ellipse2D
+import java.awt.image.BufferedImage
+import javax.imageio.ImageIO
+
 plugins {
     id 'com.android.application'
 }
@@ -8,6 +15,14 @@ plugins {
 def ksPropsFile = rootProject.file('keystore.properties')
 def ksProps = new Properties()
 if (ksPropsFile.exists()) { ksProps.load(new FileInputStream(ksPropsFile)) }
+
+// Artwork (the launcher icon picture, the display font and the logo) is never
+// part of this repository. It is read from brandingDir when it is there: by
+// default a "branding" folder beside the repository, or -PbrandingDir=<folder>.
+// The build works without any of it (see generateBranding below).
+def brandingDir = rootProject.file(rootProject.findProperty('brandingDir') ?: '../../branding')
+def brandingRes = layout.buildDirectory.dir('generated/branding/res').get().asFile
+def brandingAssets = layout.buildDirectory.dir('generated/branding/assets').get().asFile
 
 android {
     namespace 'com.sunjaycy.goldeneye'
@@ -45,7 +60,9 @@ android {
                 // unplayable at Debug/-O0, and every on-device timing behavior
                 // (freeze fix, watchdog, boot heartbeat) was verified at RWDI.
                 arguments "-DREXSDK_DIR=${file(rootProject.findProperty('rexSdkDir') ?: '../../GoldenEye-Recomp-rexglue').absolutePath}",
-                          '-DCMAKE_BUILD_TYPE=RelWithDebInfo'
+                          '-DCMAKE_BUILD_TYPE=RelWithDebInfo',
+                          // The game's own menu takes its font and logo from the same folder.
+                          "-DGE_BRANDING_DIR=${brandingDir.absolutePath.replace('\\', '/')}"
                 // C++23; libc++ jthread/stop_token need the experimental library.
                 cppFlags '-std=c++23', '-fexperimental-library'
             }
@@ -85,7 +102,158 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+
+    // What generateBranding makes: the launcher icon, and the fonts and logo
+    // the setup screens read.
+    sourceSets {
+        main {
+            res.srcDir brandingRes
+            assets.srcDir brandingAssets
+        }
+    }
 }
+
+// Makes the launcher icon at every size Android asks for, and packs the fonts
+// and the logo for the setup screens.
+//
+//   res/mipmap-<density>/ic_launcher.png             the picture, edge to edge
+//   res/mipmap-<density>/ic_launcher_foreground.png  the picture at 66/108 of the
+//                                                    canvas, centred, clear around
+//                                                    it (the adaptive icon's layer)
+//   assets/branding/display.ttf, logo.png            only if the folder has them
+//   assets/fonts/CourierPrime-*.ttf                  always (they ship with the code)
+//
+// Without the icon picture the icon is a near-black tile with a gold ring.
+tasks.register('generateBranding') {
+    description = 'Makes the launcher icon and packs the fonts and logo for the setup screens.'
+    def iconFile = new File(brandingDir, 'icon-boxart-256.png')
+    def fontFile = new File(brandingDir, '007 GoldenEye.ttf')
+    def logoFile = new File(brandingDir, 'logo-goldeneye-007.png')
+    def builtInFonts = rootProject.file('../resources/fonts')
+    def resOut = brandingRes
+    def assetsOut = brandingAssets
+
+    inputs.files([iconFile, fontFile, logoFile].findAll { it.isFile() })
+    // Which of the three are there, so taking one away is noticed too.
+    inputs.property('present', [iconFile, fontFile, logoFile].collect { it.isFile() })
+    inputs.files(fileTree(builtInFonts) { include '*.ttf' })
+    outputs.dir(resOut)
+    outputs.dir(assetsOut)
+
+    doLast {
+        System.setProperty('java.awt.headless', 'true')
+        final int tileColor = 0x0B0B0D   // the same near-black as @color/ge_icon_background
+        final int ringColor = 0xC9A24B
+        final int logoMaxWidth = 1600
+        final Map<String, Double> densities =
+            [mdpi: 1.0d, hdpi: 1.5d, xhdpi: 2.0d, xxhdpi: 3.0d, xxxhdpi: 4.0d]
+
+        def resize = { BufferedImage src, int w, int h, Object hint ->
+            def out = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
+            def g = out.createGraphics()
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, hint)
+            g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
+            g.drawImage(src, 0, 0, w, h, null)
+            g.dispose()
+            out
+        }
+        // Halve until within twice the target, then one smooth step: a single
+        // step that shrinks by more than half skips pixels and looks gritty.
+        def scaled = { BufferedImage src, int w, int h ->
+            BufferedImage cur = src
+            int cw = src.width, ch = src.height
+            while (cw.intdiv(2) >= w && ch.intdiv(2) >= h) {
+                cw = cw.intdiv(2)
+                ch = ch.intdiv(2)
+                cur = resize(cur, cw, ch, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+            }
+            (cw == w && ch == h && cur !== src)
+                ? cur : resize(cur, w, h, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+        }
+        // The fallback picture: a gold ring, on a near-black tile or on nothing.
+        def ring = { int size, boolean onTile ->
+            def out = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
+            def g = out.createGraphics()
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+            g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE)
+            if (onTile) {
+                g.setColor(new Color(tileColor))
+                g.fillRect(0, 0, size, size)
+            }
+            double d = size * 0.60d
+            g.setColor(new Color(ringColor))
+            g.setStroke(new BasicStroke((float) (size * 0.075d)))
+            g.draw(new Ellipse2D.Double((size - d) / 2, (size - d) / 2, d, d))
+            g.dispose()
+            out
+        }
+        def write = { BufferedImage img, File to ->
+            to.parentFile.mkdirs()
+            if (!ImageIO.write(img, 'png', to)) {
+                throw new GradleException("could not write ${to}")
+            }
+        }
+
+        delete(resOut, assetsOut)
+
+        // The icon picture, cut to a centred square if it is not one.
+        BufferedImage art = null
+        if (iconFile.isFile()) {
+            def read = ImageIO.read(iconFile)
+            if (read == null) {
+                throw new GradleException("${iconFile} is not a picture this build can read")
+            }
+            int side = Math.min(read.width, read.height)
+            art = read.getSubimage((read.width - side).intdiv(2), (read.height - side).intdiv(2),
+                                   side, side)
+        } else {
+            logger.lifecycle("Artwork: no icon picture in ${brandingDir}; using the plain icon")
+        }
+        densities.each { name, scale ->
+            int legacy = (int) Math.round(48 * scale)
+            int canvas = (int) Math.round(108 * scale)
+            int inner = (int) Math.round(66 * scale)
+            def folder = new File(resOut, "mipmap-${name}")
+            write(art != null ? scaled(art, legacy, legacy) : ring(legacy, true),
+                  new File(folder, 'ic_launcher.png'))
+            def foreground = new BufferedImage(canvas, canvas, BufferedImage.TYPE_INT_ARGB)
+            def g = foreground.createGraphics()
+            int at = (canvas - inner).intdiv(2)
+            g.drawImage(art != null ? scaled(art, inner, inner) : ring(inner, false), at, at, null)
+            g.dispose()
+            write(foreground, new File(folder, 'ic_launcher_foreground.png'))
+        }
+
+        // Fonts and logo for the setup screens.
+        copy {
+            from(builtInFonts) { include 'CourierPrime-Regular.ttf', 'CourierPrime-Bold.ttf' }
+            into new File(assetsOut, 'fonts')
+        }
+        if (fontFile.isFile()) {
+            copy {
+                from fontFile
+                into new File(assetsOut, 'branding')
+                rename { 'display.ttf' }
+            }
+        } else {
+            logger.lifecycle("Artwork: no display font in ${brandingDir}; the setup screens use the typewriter font")
+        }
+        if (logoFile.isFile()) {
+            def logo = ImageIO.read(logoFile)
+            if (logo == null) {
+                throw new GradleException("${logoFile} is not a picture this build can read")
+            }
+            if (logo.width > logoMaxWidth) {
+                int h = Math.max(1, (int) Math.round(logo.height * (double) logoMaxWidth / logo.width))
+                logo = scaled(logo, logoMaxWidth, h)
+            }
+            write(logo, new File(assetsOut, 'branding/logo.png'))
+        } else {
+            logger.lifecycle("Artwork: no logo in ${brandingDir}; the setup screens show the title in text")
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn 'generateBranding' }
 
 // Unit tests for the plain-Java helpers (ShellLog, LogBundle, BootState).
 dependencies {

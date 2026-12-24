@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Behind the launcher icon's picture. The generateBranding build task
+         paints its fallback tile in the same colour. -->
+    <color name="ge_icon_background">#0B0B0D</color>
+</resources>
