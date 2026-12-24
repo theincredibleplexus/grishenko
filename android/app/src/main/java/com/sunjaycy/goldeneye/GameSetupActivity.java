@@ -2,7 +2,6 @@ package com.sunjaycy.goldeneye;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -12,13 +11,9 @@ import android.os.storage.StorageVolume;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.util.Log;
-import android.util.TypedValue;
-import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -97,7 +92,18 @@ public class GameSetupActivity extends Activity {
     private static final int REQ_ALL_FILES = 1001;
     private static final int REQ_PICK_TREE = 1002;
 
-    private TextView status;
+    /** The screen was opened from the game's "Change game folder". */
+    private boolean changing;
+    /** What the game's own check said when it stopped the last start, or null. */
+    private String rejected;
+    /** The folder just picked had files missing. */
+    private boolean pickFailed;
+    /** The typed line above the buttons: what happened, or what to do next. */
+    private String detail = "";
+    /** The sheet on screen, once this activity shows one. */
+    private DossierSheet sheet;
+    /** A controller's A button went down on this screen (see dispatchKeyEvent). */
+    private boolean aButtonDown;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -107,9 +113,9 @@ public class GameSetupActivity extends Activity {
         // vanish (SD card pulled, files moved, permission revoked in Settings),
         // and when it does the user should land back here rather than on the
         // native "missing files" error screen with no way to fix it.
-        String rejected = readRejectionSummary();
+        rejected = readRejectionSummary();
         final boolean haveFolder = resolveGameRoot() != null;
-        final boolean changing = getIntent() != null
+        changing = getIntent() != null
                 && getIntent().getBooleanExtra(EXTRA_CHANGE_FOLDER, false);
         if (rejected == null && haveFolder && !changing) {
             if (offerRecoveryIfNeeded()) {
@@ -125,10 +131,8 @@ public class GameSetupActivity extends Activity {
             ShellLog.i(TAG, "setup screen shown to change the game folder (current folder "
                     + (haveFolder ? "usable" : "not usable") + ")");
         }
-        buildUi(changing && haveFolder && rejected == null);
-        if (rejected != null) {
-            setStatus(rejected);
-        }
+        detail = rejected != null ? rejected : "";
+        render();
     }
 
     /**
@@ -172,6 +176,7 @@ public class GameSetupActivity extends Activity {
         // Best-effort: a leftover report only costs one extra trip through this
         // screen, and the native check deletes it on the next clean boot.
         new File(ext, REPORT_FILE).delete();
+        rejected = null;
     }
 
     // --- resolution --------------------------------------------------------
@@ -341,137 +346,129 @@ public class GameSetupActivity extends Activity {
         ShellLog.init(ext);
         ShellLog.i(TAG, "recovery prompt shown (failedBoots=" + failed + ")");
 
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setBackgroundColor(Color.BLACK);
-        int pad = dp(24);
-        col.setPadding(pad, pad, pad, pad);
-
-        col.addView(text("GoldenEye 007", 22, Color.WHITE, true));
-        col.addView(spacer(dp(12)));
-        col.addView(text("The game didn't start the last " + failed + " times.", 16,
-                         Color.WHITE, false));
-        col.addView(spacer(dp(8)));
-        col.addView(text(
-            "You can try again, or put the settings back to how they were when the app "
-            + "was installed. Saved games are not affected.",
-            14, 0xFFCCCCCC, false));
-        col.addView(spacer(dp(20)));
-
-        Button retry = new Button(this);
-        retry.setText("Try again");
-        retry.setOnClickListener(v -> {
-            ShellLog.i(TAG, "recovery choice: try again");
-            BootState.write(stateFile, 0);
-            launchGame(true);
-        });
-        col.addView(retry);
-        col.addView(spacer(dp(8)));
-
-        Button reset = new Button(this);
-        reset.setText("Reset settings and try again");
-        reset.setOnClickListener(v -> {
+        DossierSheet page = new DossierSheet(this);
+        page.header("The game didn't start the last " + failed + " times", null, null);
+        page.paragraph("You can try again, or put the settings back to how they were when "
+                       + "the app was installed. Saved games are not affected.");
+        page.button("RESET SETTINGS AND TRY AGAIN", false, v -> {
             boolean done = BootState.resetSettings(configFile);
             ShellLog.i(TAG, "recovery choice: reset settings (" + (done ? "done" : "failed") + ")");
             BootState.write(stateFile, 0);
             launchGame(true);
         });
-        col.addView(reset);
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Color.BLACK);
-        scroll.addView(col, new ScrollView.LayoutParams(
-            ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
-        setContentView(scroll);
-        retry.requestFocus();  // so a controller's A button means "try again"
+        page.button("TRY AGAIN", true, v -> {
+            ShellLog.i(TAG, "recovery choice: try again");
+            BootState.write(stateFile, 0);
+            launchGame(true);
+        });
+        sheet = page;
+        setContentView(page.view());
+        page.focusPrimary();  // so a controller's A button means "try again"
         return true;
     }
 
     // --- UI ----------------------------------------------------------------
 
     /**
-     * @param offerKeep the screen was opened from the game to change a folder
-     *                  that works: say so, and offer to keep it
+     * Draws the setup sheet for where things stand now. Called again whenever
+     * something changes: the sheet is small, and building it afresh keeps what
+     * is on screen from drifting away from what SetupSteps says.
      */
-    private void buildUi(boolean offerKeep) {
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setBackgroundColor(Color.BLACK);
-        int pad = dp(24);
-        col.setPadding(pad, pad, pad, pad);
+    private void render() {
+        final boolean access = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                && Environment.isExternalStorageManager();
+        // A folder the game's own check turned down is not one to start from or
+        // to keep, even though it still looks like a game folder.
+        final boolean usable = rejected == null && resolveGameRoot() != null;
+        final SetupSteps.State s = SetupSteps.of(Build.VERSION.SDK_INT, access, usable,
+                                                 rejected != null || pickFailed, changing);
 
-        col.addView(text("GoldenEye 007", 22, Color.WHITE, true));
-        col.addView(spacer(dp(12)));
-        col.addView(text(
-            (offerKeep ? "Change game folder.\n\n" : "No game files found.\n\n")
-            + "This app ships no game data — you supply your own GoldenEye 007 "
-            + "(Xbox 360 / XBLA) dump.\n\n"
-            + "1. Copy the dump anywhere on this device's storage (e.g. a "
-            + "\"GoldenEye\" folder in Download). Any file manager will do — it "
-            + "does NOT have to go in Android/data.\n"
-            + "2. Tap below and select that folder.\n\n"
-            + "The folder should contain " + MARKER + ", the music/sfx banks, and a "
-            + "\"files\" subfolder. Nothing is copied — the game reads it where it is, "
-            + "so keep the folder in place.",
-            14, 0xFFCCCCCC, false));
-        col.addView(spacer(dp(20)));
-
-        Button choose = new Button(this);
-        choose.setText("Select game folder");
-        choose.setOnClickListener(v -> onChooseClicked());
-        col.addView(choose);
-
-        if (offerKeep) {
-            col.addView(spacer(dp(8)));
-            Button keep = new Button(this);
-            keep.setText("Keep current folder");
-            keep.setOnClickListener(v -> {
+        DossierSheet page = new DossierSheet(this);
+        page.header("MISSION BRIEFING", "Getting your game files ready", s.stepLine);
+        page.step(1, s.done[0], s.current == 1, "Allow access to files",
+                  s.canPickOnDevice
+                      ? null : "This version of Android cannot do it. The button shows another way.");
+        page.step(2, s.done[1], s.current == 2, "Choose your game folder",
+                  "The folder holding your own copy of the game. Nothing is copied.");
+        page.step(3, s.done[2], s.current == 3, "Check the files",
+                  "Takes a few seconds, then the game starts");
+        page.stamp(stampText(s.stamp));
+        page.detail(detail.isEmpty() ? hint(s) : detail);
+        if (s.showKeepCurrent) {
+            page.button("KEEP CURRENT FOLDER", false, v -> {
                 ShellLog.i(TAG, "keeping the current game folder");
                 launchGame(false);
             });
-            col.addView(keep);
         }
-
-        col.addView(spacer(dp(16)));
-        status = text("", 13, 0xFFFFAA55, false);
-        col.addView(status);
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Color.BLACK);
-        scroll.addView(col, new ScrollView.LayoutParams(
-            ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
-        setContentView(scroll);
+        page.button(s.primaryLabel, true, v -> {
+            if (s.current == 3) {
+                launchGame(true);
+            } else {
+                onChooseClicked();
+            }
+        });
+        sheet = page;
+        setContentView(page.view());
+        page.focusPrimary();
     }
 
-    private TextView text(String s, int sp, int color, boolean bold) {
-        TextView tv = new TextView(this);
-        tv.setText(s);
-        tv.setTextColor(color);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
-        if (bold) {
-            tv.setTypeface(tv.getTypeface(), android.graphics.Typeface.BOLD);
+    private static String stampText(SetupSteps.Stamp stamp) {
+        switch (stamp) {
+            case FILES_MISSING:
+                return "FILES MISSING";
+            case READY:
+                return "READY";
+            default:
+                return null;
         }
-        tv.setGravity(Gravity.START);
-        tv.setLayoutParams(new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        return tv;
     }
 
-    private View spacer(int h) {
-        View v = new View(this);
-        v.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, h));
-        return v;
-    }
-
-    private int dp(int v) {
-        return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
-                                                    getResources().getDisplayMetrics()));
+    /** What to do next, shown while there is nothing else to report. */
+    private static String hint(SetupSteps.State s) {
+        if (s.current == 3) {
+            return "";
+        }
+        if (s.showKeepCurrent) {
+            return "Choose another folder, or keep the one you have.";
+        }
+        return "This app has no game files of its own. You supply your own copy of "
+             + "GoldenEye 007 (Xbox 360): put it anywhere on this device. The folder holds "
+             + MARKER + ", the sound banks and a \"files\" folder.";
     }
 
     private void setStatus(String s) {
-        if (status != null) {
-            status.setText(s);
+        detail = s == null ? "" : s;
+        render();
+    }
+
+    /**
+     * A controller's A button presses the button in focus, or the main one when
+     * nothing has the focus (the screen was last touched). Android only does
+     * this by itself on devices whose key map turns A into "select".
+     *
+     * Only a press that began on this screen counts, so a button still held
+     * from the screen before cannot press anything here when it is let go.
+     */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() != KeyEvent.KEYCODE_BUTTON_A || sheet == null) {
+            return super.dispatchKeyEvent(event);
         }
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (event.getRepeatCount() == 0) {
+                aButtonDown = true;
+            }
+        } else if (event.getAction() == KeyEvent.ACTION_UP && aButtonDown) {
+            aButtonDown = false;
+            View target = getCurrentFocus();
+            if (!(target instanceof Button)) {
+                target = sheet.primaryButton();
+            }
+            if (target != null) {
+                target.performClick();
+            }
+        }
+        return true;
     }
 
     // --- permission + picker flow ------------------------------------------
@@ -482,6 +479,7 @@ public class GameSetupActivity extends Activity {
      * code, so we need real filesystem access to the chosen path.
      */
     private void onChooseClicked() {
+        pickFailed = false;
         setStatus("");
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             // Android 10 (minSdk 29) has no MANAGE_EXTERNAL_STORAGE, and since we
@@ -580,6 +578,7 @@ public class GameSetupActivity extends Activity {
         }
         File dir = findDumpRoot(new File(path));
         if (dir == null) {
+            pickFailed = true;
             setStatus("No " + MARKER + " in:\n" + path + "\n\n"
                       + "Select the folder that directly contains " + MARKER + ".");
             return;
@@ -591,6 +590,7 @@ public class GameSetupActivity extends Activity {
         }
         String incomplete = firstMissingSample(dir);
         if (incomplete != null) {
+            pickFailed = true;
             setStatus("That folder is missing " + incomplete + ".\n\n"
                       + dir.getAbsolutePath() + "\n\n"
                       + "It looks like an incomplete dump — copy the whole thing "
@@ -603,6 +603,10 @@ public class GameSetupActivity extends Activity {
             return;
         }
         Log.i(TAG, "game data root set to " + dir);
+        // Show the last step for the moment it takes the game to appear.
+        pickFailed = false;
+        changing = false;
+        setStatus("");
         launchGame(true);
     }
 

@@ -3,7 +3,6 @@ package com.sunjaycy.goldeneye;
 import android.app.NativeActivity;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.input.InputManager;
@@ -22,8 +21,6 @@ import android.view.InputDevice;
 import android.view.Surface;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
@@ -128,7 +125,9 @@ public class GoldenEyeActivity extends NativeActivity {
     private HandlerThread overlayThread;
     private Handler overlayHandler;
     private View overlayView;
-    private TextView overlayText;
+    private TextView overlayText;       // the typed line: the retry count, or the error
+    private View overlayHeading;        // LOADING and its dots
+    private TextView overlayDots;
     private ProgressBar overlaySpinner;
     private int dotPhase;
 
@@ -597,7 +596,11 @@ public class GoldenEyeActivity extends NativeActivity {
             if (overlaySpinner != null) {
                 overlaySpinner.setVisibility(View.GONE);
             }
+            if (overlayHeading != null) {
+                overlayHeading.setVisibility(View.GONE);
+            }
             overlayText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            overlayText.setTextColor(DossierSheet.INK);
             overlayText.setText(message);
         });
     }
@@ -670,36 +673,13 @@ public class GoldenEyeActivity extends NativeActivity {
             return;
         }
         try {
-            Context ctx = this;
-            FrameLayout root = new FrameLayout(ctx);
-            root.setBackgroundColor(Color.BLACK);
-
-            LinearLayout col = new LinearLayout(ctx);
-            col.setOrientation(LinearLayout.VERTICAL);
-            col.setGravity(Gravity.CENTER_HORIZONTAL);
-
-            ProgressBar spinner = new ProgressBar(ctx);  // default = indeterminate circle
-            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(56), dp(56));
-            col.addView(spinner, sp);
-            overlaySpinner = spinner;
-
-            TextView tv = new TextView(ctx);
-            tv.setText("Loading GoldenEye");
-            tv.setTextColor(Color.WHITE);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-            tv.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams tp =
-                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
-                                              LinearLayout.LayoutParams.WRAP_CONTENT);
-            tp.topMargin = dp(20);
-            col.addView(tv, tp);
-            overlayText = tv;
-
-            FrameLayout.LayoutParams clp =
-                new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,
-                                             FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-            root.addView(col, clp);
-            overlayView = root;
+            // The same folder as the setup screens, with the logo printed on it.
+            DossierSheet.Loading card = DossierSheet.loading(this);
+            overlaySpinner = card.spinner;
+            overlayText = card.text;
+            overlayHeading = card.heading;
+            overlayDots = card.dots;
+            overlayView = card.root;
 
             WindowManager.LayoutParams wlp = new WindowManager.LayoutParams();
             wlp.type = WindowManager.LayoutParams.TYPE_APPLICATION_PANEL;
@@ -720,6 +700,8 @@ public class GoldenEyeActivity extends NativeActivity {
             Log.e(TAG, "overlay show failed", t);
             overlayView = null;
             overlayText = null;
+            overlayHeading = null;
+            overlayDots = null;
             overlaySpinner = null;
         }
     }
@@ -733,14 +715,10 @@ public class GoldenEyeActivity extends NativeActivity {
             return;
         }
         dotPhase = (dotPhase + 1) & 3;
-        StringBuilder s = new StringBuilder("Loading GoldenEye");
-        for (int i = 0; i < dotPhase; i++) {
-            s.append('.');
+        if (overlayDots != null) {
+            overlayDots.setText("...".substring(0, dotPhase));
         }
-        if (attempt > 0) {
-            s.append("\n(retry ").append(attempt).append(')');
-        }
-        overlayText.setText(s.toString());
+        overlayText.setText(attempt > 0 ? "(retry " + attempt + ")" : "");
         overlayHandler.postDelayed(dotRunnable, 450);
     }
 
@@ -758,6 +736,8 @@ public class GoldenEyeActivity extends NativeActivity {
                 }
                 overlayView = null;
                 overlayText = null;
+                overlayHeading = null;
+                overlayDots = null;
                 overlaySpinner = null;
             }
         });
