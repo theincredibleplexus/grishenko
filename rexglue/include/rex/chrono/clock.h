@@ -71,6 +71,13 @@ class Clock {
   // Queries the current guest tick count, accounting for frequency adjustment
   // and scaling.
   static uint64_t QueryGuestTickCount();
+  // Stops the guest tick count where it is (true), or lets it carry on from
+  // that same tick (false). For a paused game: frames are timed off this
+  // count, so time that passes while it is held is time the game never sees.
+  // The guest's vertical-blank interrupt is paced off the same count and so
+  // stops with it. Wall-clock queries (QueryGuestSystemTime) are not held.
+  static void HoldGuestTicks(bool hold);
+  static bool guest_ticks_held();
   // Queries the guest time, in FILETIME format, accounting for scaling.
   static uint64_t QueryGuestSystemTime();
   // Queries the milliseconds since the guest began, accounting for scaling.

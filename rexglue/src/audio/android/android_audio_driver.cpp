@@ -264,6 +264,26 @@ int32_t AndroidAudioDriver::DataCallback(AAudioStream* stream, void* user_data,
   const size_t channels = self->device_channels_;
   const size_t need = static_cast<size_t>(num_frames) * channels;
 
+  if (self->held_.load(std::memory_order_relaxed)) {
+    // A paused game. Play silence (ramped down from the last frame played, and
+    // ramped back in when sound returns), leave the queue exactly as it is and
+    // give the guest no credit for these frames: it is then asked for no more
+    // sound, so what is queued now is what plays first afterwards. This is not
+    // a dropout, and is not counted as one.
+    if (REXCVAR_GET(audio_underrun_fade)) {
+      self->fader_.FillGap(out, static_cast<size_t>(num_frames));
+    } else {
+      std::memset(out, 0, need * sizeof(float));
+    }
+    uint32_t held_depth = 0;
+    {
+      std::unique_lock<std::mutex> guard(self->frames_mutex_);
+      held_depth = self->queue_count_;
+    }
+    self->NoteCallback(stream, num_frames, held_depth, 0, entered_ns);
+    return AAUDIO_CALLBACK_RESULT_CONTINUE;
+  }
+
   size_t filled = 0;
   uint32_t queue_depth = 0;
   {
@@ -409,6 +429,12 @@ uint32_t AndroidAudioDriver::DropQueuedLocked() {
   queue_head_ = 0;
   front_offset_ = 0;
   return dropped;
+}
+
+void AndroidAudioDriver::SetHeld(bool held) {
+  if (held_.exchange(held, std::memory_order_acq_rel) != held) {
+    REXAPU_INFO("GEAUDIO output {}", held ? "held" : "released");
+  }
 }
 
 void AndroidAudioDriver::PaceFromConsumed(int32_t frames_consumed) {

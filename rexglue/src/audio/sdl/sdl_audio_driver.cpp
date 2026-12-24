@@ -27,6 +27,12 @@ REXCVAR_DEFINE_BOOL(audio_mute, false, "Audio", "Mute audio output");
 
 namespace rex::audio::sdl {
 
+namespace {
+// How long the ramp to and from silence is at the edges of a pause or a
+// dropout: 5 ms at 48 kHz, the same as the Android driver.
+constexpr uint32_t kEdgeFadeFrames = 240;
+}  // namespace
+
 SDLAudioDriver::SDLAudioDriver(memory::Memory* memory, rex::thread::Semaphore* semaphore)
     : AudioDriver(memory), semaphore_(semaphore) {}
 
@@ -95,12 +101,21 @@ bool SDLAudioDriver::Initialize() {
     }
   }
 
+  // The device is still paused here, so no callback is running yet.
+  fader_.Reset(sdl_device_channels_, kEdgeFadeFrames);
+
   if (!SDL_ResumeAudioDevice(sdl_device)) {
     REXAPU_ERROR("SDL_ResumeAudioDevice() failed: {}", SDL_GetError());
     return false;
   }
 
   return true;
+}
+
+void SDLAudioDriver::SetHeld(bool held) {
+  if (held_.exchange(held, std::memory_order_acq_rel) != held) {
+    REXAPU_INFO("GEAUDIO output {}", held ? "held" : "released");
+  }
 }
 
 void SDLAudioDriver::SubmitFrame(uint32_t frame_ptr) {
@@ -170,6 +185,20 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
   }
   while (additional_amount > 0) {
     static uint32_t sdl_callback_count = 0;
+    if (driver->held_.load(std::memory_order_relaxed)) {
+      // A paused game. Play silence (ramped down from the last frame played,
+      // and ramped back in when sound returns), leave the queue exactly as it
+      // is and release nothing to the guest: it is then asked for no more
+      // sound, so what is queued now is what plays first afterwards.
+      std::memset(data, 0, len);
+      driver->fader_.FillGap(data, channel_samples_);
+      if (!SDL_PutAudioStreamData(stream, data, len)) {
+        REXAPU_ERROR("SDL_PutAudioStreamData() failed while held: {}", SDL_GetError());
+        break;
+      }
+      additional_amount -= len;
+      continue;
+    }
     std::unique_lock<std::mutex> guard(driver->frames_mutex_);
     if (driver->frames_queued_.empty()) {
       if (sdl_callback_count < 10) {
@@ -177,6 +206,7 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
         sdl_callback_count++;
       }
       std::memset(data, 0, len);
+      driver->fader_.FillGap(data, channel_samples_);
       if (!SDL_PutAudioStreamData(stream, data, len)) {
         REXAPU_ERROR("SDL_PutAudioStreamData() failed while filling silence: {}", SDL_GetError());
         break;
@@ -202,6 +232,7 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
         driver->volume_.Apply(data, channel_samples_, driver->sdl_device_channels_,
                               REXCVAR_GET(audio_volume));
       }
+      driver->fader_.ProcessAudio(data, channel_samples_);
       if (!SDL_PutAudioStreamData(stream, data, len)) {
         REXAPU_ERROR("SDL_PutAudioStreamData() failed: {}", SDL_GetError());
         driver->frames_unused_.push(buffer);

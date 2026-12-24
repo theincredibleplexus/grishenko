@@ -15,6 +15,7 @@
 #include <mutex>
 
 #include <rex/chrono/clock.h>
+#include <rex/chrono/tick_hold.h>
 #include <rex/cvar.h>
 #include <rex/math.h>
 
@@ -48,6 +49,8 @@ std::atomic<uint64_t> last_guest_tick_count_{0};
 uint64_t last_host_tick_count_ = Clock::QueryHostTickCount();
 // Mutex to ensure last_host_tick_count_ and last_guest_tick_count_ are in sync
 std::mutex tick_mutex_;
+// The time a paused game is not shown (see Clock::HoldGuestTicks).
+TickHold guest_tick_hold_;
 
 void RecomputeGuestTickScalar() {
   // Create a rational number with numerator (first) and denominator (second)
@@ -157,8 +160,19 @@ void Clock::set_guest_system_time_base(uint64_t time_base) {
 }
 
 uint64_t Clock::QueryGuestTickCount() {
-  auto guest_tick_count = UpdateGuestClock();
-  return guest_tick_count;
+  return guest_tick_hold_.Read([] { return UpdateGuestClock(); });
+}
+
+void Clock::HoldGuestTicks(bool hold) {
+  if (hold) {
+    guest_tick_hold_.Hold([] { return UpdateGuestClock(); });
+  } else {
+    guest_tick_hold_.Release([] { return UpdateGuestClock(); });
+  }
+}
+
+bool Clock::guest_ticks_held() {
+  return guest_tick_hold_.held();
 }
 
 uint64_t Clock::QueryGuestSystemTime() {

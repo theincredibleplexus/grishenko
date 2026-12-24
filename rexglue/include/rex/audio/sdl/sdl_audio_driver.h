@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <mutex>
 #include <queue>
 #include <stack>
@@ -30,6 +31,7 @@ class SDLAudioDriver : public AudioDriver {
 
   bool Initialize();
   void SubmitFrame(uint32_t frame_ptr) override;
+  void SetHeld(bool held) override;
   void Shutdown();
 
  protected:
@@ -44,6 +46,11 @@ class SDLAudioDriver : public AudioDriver {
   // Overall volume (audio_volume). Touched only in the output callback, and
   // from Initialize() before the stream starts.
   VolumeRamp volume_;
+  // Softens the edges of a pause or a dropout. Touched only in the output
+  // callback, and from Initialize() before the device is started.
+  UnderrunFader fader_;
+  // A paused game (SetHeld). Read by the output callback.
+  std::atomic<bool> held_{false};
 
   static const uint32_t frame_frequency_ = 48000;
   static const uint32_t frame_channels_ = 6;

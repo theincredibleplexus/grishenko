@@ -56,6 +56,14 @@ class AudioSystem : public system::IAudioSystem {
   void Pause();
   void Resume();
 
+  // Holds the output of every client (see AudioDriver::SetHeld), and of any
+  // client registered while held. Unlike Pause() this waits for nothing: the
+  // worker simply stops being asked for sound, which a paused game needs
+  // because Pause() blocks until a guest callback returns, and that callback
+  // may be waiting on the very thread the pause has stopped.
+  void SetOutputHeld(bool held);
+  bool output_held() const { return output_held_.load(std::memory_order_acquire); }
+
  protected:
   explicit AudioSystem(runtime::FunctionDispatcher* function_dispatcher);
 
@@ -102,6 +110,7 @@ class AudioSystem : public system::IAudioSystem {
   rex::thread::WaitHandle* wait_handles_[kMaximumClientCount + 1];
 
   bool paused_ = false;
+  std::atomic<bool> output_held_{false};
   rex::thread::Fence pause_fence_;
   std::unique_ptr<rex::thread::Event> resume_event_;
   // Signalled by RegisterClient to wake the audio worker out of its idle sleep

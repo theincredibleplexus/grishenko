@@ -48,6 +48,7 @@ class AndroidAudioDriver : public AudioDriver {
 
   bool Initialize();
   void SubmitFrame(uint32_t frame_ptr) override;
+  void SetHeld(bool held) override;
   void Shutdown();
 
  private:
@@ -119,6 +120,8 @@ class AndroidAudioDriver : public AudioDriver {
   // Softens the edges of a dropout. Touched only from the realtime callback,
   // and from OpenStream() before the stream starts.
   UnderrunFader fader_;
+  // A paused game (SetHeld). Read by the realtime callback.
+  std::atomic<bool> held_{false};
   // Overall volume (audio_volume). Touched only where frames are converted,
   // on the guest audio thread, and from Initialize() before any arrive.
   VolumeRamp volume_;
