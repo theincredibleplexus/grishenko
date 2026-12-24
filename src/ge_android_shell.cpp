@@ -138,6 +138,15 @@ void RequestChangeFolder() {
   call.env()->CallVoidMethod(call.activity(), call.method());
 }
 
+void Rumble(int left, int right, int with) {
+  ActivityCall call("rumble", "rumble", "(III)V");
+  if (!call.ready()) {
+    return;
+  }
+  call.env()->CallVoidMethod(call.activity(), call.method(), static_cast<jint>(left),
+                             static_cast<jint>(right), static_cast<jint>(with));
+}
+
 void RequestQuit() {
   REXKRNL_INFO("GESHELL asking the shell to close the game");
   rex::FlushLogging();

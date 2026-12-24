@@ -174,6 +174,12 @@ constexpr Option kTouchShow[] = {
     {"OFF", {{"ge_touch_controls", "off"}}},
 };
 
+constexpr Option kRumbleWith[] = {
+    {"AUTOMATIC", {{"ge_rumble_with", "auto"}}},
+    {"CONTROLLER", {{"ge_rumble_with", "controller"}}},
+    {"THIS DEVICE", {{"ge_rumble_with", "device"}}},
+};
+
 constexpr Option kTouchLook[] = {
     {"STICK", {{"ge_touch_look_mode", "stick"}}},
     {"SWIPE", {{"ge_touch_look_mode", "swipe"}}},
@@ -255,6 +261,8 @@ constexpr Row kControlsRows[] = {
     SubPage("controls.pad_open", "BUTTON LAYOUT", "controls.pad", "Choose which button does what."),
     SubPage("controls.sticks_open", "STICKS", "controls.sticks",
             "How the two sticks feel: speed, curve, dead zone."),
+    SubPage("controls.rumble_open", "RUMBLE", "controls.rumble",
+            "The shake of a shot or a hit: on or off, how strong, and what shakes."),
     Toggle("controls.wheel", "HOLD Y FOR WEAPON WHEEL", "ge_weapon_wheel",
            "Hold the weapon button to see what you carry, point with the left stick and let go. "
            "A quick press still gives the next weapon."),
@@ -305,6 +313,15 @@ constexpr Row kStickRows[] = {
            0.4, 0.02, 2, "How far the stick moves before it counts. Raise it if you drift."),
     Toggle("controls.sticks.right_invert", "INVERT RIGHT STICK", "ge_stick_right_invert",
            "Swaps up and down on the right stick."),
+};
+
+constexpr Row kRumbleRows[] = {
+    Toggle("controls.rumble.on", "RUMBLE", "ge_rumble", "The shake of a shot or a hit."),
+    Slider("controls.rumble.strength", "STRENGTH", "ge_rumble_strength", 0, 200, 10, 0,
+           "100 is what the game asks for."),
+    Choice("controls.rumble.with", "RUMBLE WITH", "ge_rumble_with", kRumbleWith,
+           "Automatic uses the controller's own motors if it has them, else this device's.",
+           kAndroid),
 };
 
 constexpr Row kTouchRows[] = {
@@ -396,6 +413,7 @@ constexpr Page kPages[] = {
     {"controls", "CONTROLS", kControlsRows},
     {"controls.pad", "BUTTON LAYOUT", kPadRows},
     {"controls.sticks", "STICKS", kStickRows},
+    {"controls.rumble", "RUMBLE", kRumbleRows},
     {"controls.touch", "TOUCH CONTROLS", kTouchRows},
     {"controls.keys", "KEYBOARD KEYS", kKeyRows},
     {"game", "GAME", kGameRows},

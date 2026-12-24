@@ -209,6 +209,17 @@ TEST_CASE("layout: how the sticks feel is set on a page of its own, on every dev
   CHECK(std::string_view(page->title) == "STICKS");
 }
 
+TEST_CASE("layout: rumble can be switched off and turned down on every device", "[layout]") {
+  for (bool android : {false, true}) {
+    const std::set<std::string> have = ReachableSettings(android ? Handheld() : Desktop());
+    CHECK(have.count("ge_rumble") == 1);
+    CHECK(have.count("ge_rumble_strength") == 1);
+  }
+  // Where it goes is a choice only where there are two places it could go.
+  CHECK(ReachableSettings(Handheld()).count("ge_rumble_with") == 1);
+  CHECK(ReachableSettings(Desktop()).count("ge_rumble_with") == 0);
+}
+
 TEST_CASE("layout: the second-screen row needs a second screen", "[layout]") {
   for (bool android : {false, true}) {
     Env e = android ? Handheld() : Desktop();

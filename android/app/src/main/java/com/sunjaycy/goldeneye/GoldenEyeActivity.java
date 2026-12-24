@@ -364,6 +364,30 @@ public class GoldenEyeActivity extends NativeActivity {
         runOnUiThread(this::updateTouchControls);
     }
 
+    private Rumble rumble;              // main thread only
+    private RumbleMotors rumbleMotors;  // main thread only
+    private boolean rumbleSeen;
+
+    /**
+     * The game asking for rumble: two motor speeds (0 to 65535; both nothing
+     * means stop) and where the player wants it (Rumble.AUTOMATIC and the
+     * rest). Called from native code (ge::shell::Rumble) on whichever thread
+     * the game asked from.
+     */
+    public void rumble(final int left, final int right, final int with) {
+        runOnUiThread(() -> {
+            if (rumble == null) {
+                rumbleMotors = new RumbleMotors(this);
+                rumble = new Rumble(rumbleMotors);
+            }
+            if (!rumbleSeen && (left != 0 || right != 0)) {
+                rumbleSeen = true;
+                ShellDiag.log("rumble: first request, left=" + left + " right=" + right + " with=" + with);
+            }
+            rumble.request(left, right, with, SystemClock.uptimeMillis());
+        });
+    }
+
     /**
      * The screen's size in real pixels, long side first, or two zeroes if it
      * cannot be read. Called from native code (ge::shell::ScreenSize) while the
@@ -777,6 +801,9 @@ public class GoldenEyeActivity extends NativeActivity {
     protected void onPause() {
         ShellDiag.log("pause");
         tellGameAway(true);
+        if (rumble != null) {
+            rumble.stop();  // nothing goes on shaking in a pocket
+        }
         if (heat != null) {
             heat.pause();
         }
@@ -1091,6 +1118,10 @@ public class GoldenEyeActivity extends NativeActivity {
     protected void onDestroy() {
         ShellDiag.log("destroy finishing=" + isFinishing() + " relaunching=" + relaunching);
         gameAlive = false;
+        if (rumble != null) {
+            rumble.stop();
+            rumbleMotors.close();
+        }
         if (heat != null) {
             heat.stop();
         }

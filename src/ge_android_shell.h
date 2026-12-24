@@ -51,6 +51,10 @@ void RequestChangeFolder();
 // process. Does not return when it works.
 void RequestQuit();
 
+// The game's rumble, for the shell to make: the two motor speeds (0 to 65535)
+// and where the player wants it (ge::rumble::With as a number). Any thread.
+void Rumble(int left, int right, int with);
+
 // False while the shell's loading or error screen still covers the game, so
 // nothing drawn by the game (the pause menu) could be seen. True if the shell
 // cannot be asked.
@@ -62,6 +66,7 @@ inline void SetAwayHandler(std::function<void(bool)>) {}
 inline void RegisterNatives() {}
 inline void SetMenuOpen(bool) {}
 inline void RequestQuit() {}
+inline void Rumble(int, int, int) {}
 inline bool GameOnScreen() { return true; }
 inline std::vector<int> RefreshRates() { return {}; }
 struct Size {

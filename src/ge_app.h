@@ -38,6 +38,7 @@
 #include "ge_input_map.h"
 #include "ge_replay.h"
 #include "ge_touchpad.h"
+#include "ge_rumble.h"
 #include "ge_wheel.h"
 #include "ge_wheel_view.h"
 #include "menu/ge_menu_assets.h"
@@ -366,6 +367,7 @@ class GeApp : public rex::ReXApp {
     // Compile the gamepad remap before the first poll: ReplayOnGetState applies
     // it, so it has to be live by the time that override is armed below.
     ge::inputmap::Init();
+    ge::rumble::Init();
 
     // Install the input record/replay/bench harness before the guest starts
     // polling gamepad state. quit_requester mirrors the pause menu's on_quit
