@@ -253,6 +253,8 @@ constexpr Row kAdjustRows[] = {
 
 constexpr Row kControlsRows[] = {
     SubPage("controls.pad_open", "BUTTON LAYOUT", "controls.pad", "Choose which button does what."),
+    SubPage("controls.sticks_open", "STICKS", "controls.sticks",
+            "How the two sticks feel: speed, curve, dead zone."),
     Toggle("controls.wheel", "HOLD Y FOR WEAPON WHEEL", "ge_weapon_wheel",
            "Hold the weapon button to see what you carry, point with the left stick and let go. "
            "A quick press still gives the next weapon."),
@@ -288,6 +290,21 @@ constexpr Row kPadRows[] = {
     PadBind("controls.pad.rt", "RIGHT TRIGGER", "ge_pad_rt"),
     Action("controls.pad.reset", "RESET CONTROLS", ActionId::kResetPad,
            "Puts every controller button back where it started."),
+};
+
+// Named by the stick, not by what it does: which stick looks and which moves
+// is the game's own choice of control style.
+constexpr Row kStickRows[] = {
+    Slider("controls.sticks.right_speed", "RIGHT STICK SPEED", "ge_stick_right_speed", 0.5, 2, 0.05,
+           2, "How far a push goes. 1.00 is the stick as it is; higher turns faster."),
+    Slider("controls.sticks.right_curve", "RIGHT STICK CURVE", "ge_stick_right_curve", 1, 3, 0.1, 1,
+           "1.0 is even. Higher makes small movements finer; a full push stays a full push."),
+    Slider("controls.sticks.right_dead_zone", "RIGHT STICK DEAD ZONE", "ge_stick_right_dead_zone",
+           0, 0.4, 0.02, 2, "How far the stick moves before it counts. Raise it if the view drifts."),
+    Slider("controls.sticks.left_dead_zone", "LEFT STICK DEAD ZONE", "ge_stick_left_dead_zone", 0,
+           0.4, 0.02, 2, "How far the stick moves before it counts. Raise it if you drift."),
+    Toggle("controls.sticks.right_invert", "INVERT RIGHT STICK", "ge_stick_right_invert",
+           "Swaps up and down on the right stick."),
 };
 
 constexpr Row kTouchRows[] = {
@@ -378,6 +395,7 @@ constexpr Page kPages[] = {
     {"picture.adjust", "ADJUST PICTURE", kAdjustRows},
     {"controls", "CONTROLS", kControlsRows},
     {"controls.pad", "BUTTON LAYOUT", kPadRows},
+    {"controls.sticks", "STICKS", kStickRows},
     {"controls.touch", "TOUCH CONTROLS", kTouchRows},
     {"controls.keys", "KEYBOARD KEYS", kKeyRows},
     {"game", "GAME", kGameRows},

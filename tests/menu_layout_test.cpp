@@ -193,6 +193,22 @@ TEST_CASE("layout: the weapon wheel has its switch wherever a controller is used
   CHECK(ReachableSettings(Desktop()).count("ge_weapon_wheel") == 1);
 }
 
+TEST_CASE("layout: how the sticks feel is set on a page of its own, on every device", "[layout]") {
+  const char* const kStickSettings[] = {"ge_stick_right_speed", "ge_stick_right_curve",
+                                        "ge_stick_right_dead_zone", "ge_stick_left_dead_zone",
+                                        "ge_stick_right_invert"};
+  for (bool android : {false, true}) {
+    const std::set<std::string> have = ReachableSettings(android ? Handheld() : Desktop());
+    for (const char* name : kStickSettings) {
+      INFO(name);
+      CHECK(have.count(name) == 1);
+    }
+  }
+  const ge::menu::Page* page = ge::menu::FindPage(ge::menu::DefaultLayout(), "controls.sticks");
+  REQUIRE(page != nullptr);
+  CHECK(std::string_view(page->title) == "STICKS");
+}
+
 TEST_CASE("layout: the second-screen row needs a second screen", "[layout]") {
   for (bool android : {false, true}) {
     Env e = android ? Handheld() : Desktop();

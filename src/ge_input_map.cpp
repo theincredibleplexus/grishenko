@@ -6,6 +6,7 @@
 #include "ge_input_map.h"
 
 #include "ge_hold_rules.h"
+#include "ge_stick_rules.h"
 
 #include <algorithm>
 #include <atomic>
@@ -36,6 +37,22 @@ REXCVAR_DEFINE_STRING(ge_pad_menu_chord, "Back", "Input/Gamepad",
 // Category is deliberately NOT under "Input/Keybinds/", whose entries the SDK
 // settings overlay renders with a *keyboard* capture widget -- that would
 // happily write "F5" into a pad source.
+// How the sticks feel (ge_stick_rules.h). The defaults change nothing.
+REXCVAR_DEFINE_DOUBLE(ge_stick_right_speed, 1.0, "Input/Gamepad",
+                      "Right stick: how far a push goes (1 = as the stick gives it)")
+    .range(0.5, 2.0);
+REXCVAR_DEFINE_DOUBLE(ge_stick_right_curve, 1.0, "Input/Gamepad",
+                      "Right stick: 1 is even, higher makes small movements finer")
+    .range(1.0, 3.0);
+REXCVAR_DEFINE_DOUBLE(ge_stick_right_dead_zone, 0.0, "Input/Gamepad",
+                      "Right stick: how far from the middle counts as no push (part of the way out)")
+    .range(0.0, 0.4);
+REXCVAR_DEFINE_DOUBLE(ge_stick_left_dead_zone, 0.0, "Input/Gamepad",
+                      "Left stick: how far from the middle counts as no push (part of the way out)")
+    .range(0.0, 0.4);
+REXCVAR_DEFINE_BOOL(ge_stick_right_invert, false, "Input/Gamepad",
+                    "Right stick: up and down swapped over");
+
 REXCVAR_DEFINE_STRING(ge_pad_a, "A", "Input/Gamepad", "A button");
 REXCVAR_DEFINE_STRING(ge_pad_b, "B", "Input/Gamepad", "B button");
 REXCVAR_DEFINE_STRING(ge_pad_x, "X", "Input/Gamepad", "X button");
@@ -425,6 +442,51 @@ void SetMenuChordCallback(std::function<void()> callback) {
                REXCVAR_GET(ge_pad_menu_chord));
 }
 
+namespace {
+
+// The sticks as the player has set them to feel. Every controller gets the
+// same, like the button layout.
+void ShapeSticks(uint32_t user_index, X_INPUT_GAMEPAD& pad) {
+  sticks::Feel left;
+  left.dead_zone = static_cast<float>(REXCVAR_GET(ge_stick_left_dead_zone));
+  sticks::Feel right;
+  right.dead_zone = static_cast<float>(REXCVAR_GET(ge_stick_right_dead_zone));
+  right.speed = static_cast<float>(REXCVAR_GET(ge_stick_right_speed));
+  right.curve = static_cast<float>(REXCVAR_GET(ge_stick_right_curve));
+  right.invert_y = REXCVAR_GET(ge_stick_right_invert);
+  if (sticks::Untouched(left) && sticks::Untouched(right)) {
+    return;
+  }
+  const sticks::Stick left_in{static_cast<int16_t>(pad.thumb_lx), static_cast<int16_t>(pad.thumb_ly)};
+  const sticks::Stick right_in{static_cast<int16_t>(pad.thumb_rx),
+                               static_cast<int16_t>(pad.thumb_ry)};
+  const sticks::Stick left_out = sticks::Shape(left_in, left);
+  const sticks::Stick right_out = sticks::Shape(right_in, right);
+  pad.thumb_lx = left_out.x;
+  pad.thumb_ly = left_out.y;
+  pad.thumb_rx = right_out.x;
+  pad.thumb_ry = right_out.y;
+
+  // A few lines a run, so that a log can show the settings at work: the first
+  // different pushes that came out other than they went in.
+  static std::atomic<int> logged{0};
+  static std::atomic<uint64_t> last_logged{~0ull};
+  const bool changed = left_out.x != left_in.x || left_out.y != left_in.y ||
+                       right_out.x != right_in.x || right_out.y != right_in.y;
+  const uint64_t pushed = (static_cast<uint64_t>(static_cast<uint16_t>(left_in.x)) << 48) |
+                          (static_cast<uint64_t>(static_cast<uint16_t>(left_in.y)) << 32) |
+                          (static_cast<uint64_t>(static_cast<uint16_t>(right_in.x)) << 16) |
+                          static_cast<uint64_t>(static_cast<uint16_t>(right_in.y));
+  if (user_index == 0 && changed && logged.load(std::memory_order_relaxed) < 8 &&
+      last_logged.exchange(pushed, std::memory_order_relaxed) != pushed &&
+      logged.fetch_add(1, std::memory_order_relaxed) < 8) {
+    REXKRNL_INFO("GESTICK left ({},{}) -> ({},{})  right ({},{}) -> ({},{})", left_in.x, left_in.y,
+                 left_out.x, left_out.y, right_in.x, right_in.y, right_out.x, right_out.y);
+  }
+}
+
+}  // namespace
+
 void ApplyLive(uint32_t user_index, X_INPUT_GAMEPAD& pad) {
   // Slot 0 only. The other three slots are polled every frame too and, with no
   // device attached, arrive here zeroed -- treating them as real input would
@@ -470,6 +532,8 @@ void ApplyLive(uint32_t user_index, X_INPUT_GAMEPAD& pad) {
     }
     pad.buttons = g_held_over.Filter(down);
   }
+
+  ShapeSticks(user_index, pad);
 
   if (!REXCVAR_GET(ge_pad_remap)) return;
   pad = Apply(pad, Current());
