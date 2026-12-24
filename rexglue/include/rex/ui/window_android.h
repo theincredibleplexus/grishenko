@@ -96,6 +96,7 @@ class AndroidWindow final : public Window {
   // paint_pending_ gate is the authoritative "a frame is waiting" signal here.
   void PaintFromUiThreadIfRequested() {
     if (paint_pending_.exchange(false, std::memory_order_acquire)) {
+      painted_once_ = true;
       OnPaint(true);
     }
   }
@@ -126,6 +127,9 @@ class AndroidWindow final : public Window {
   // acquires the swapchain image and vsync-waits while holding the queue lock,
   // blocking the command processor's first swap (stall at present#1).
   std::atomic<bool> paint_pending_{false};
+  // True once anything has been painted, which is to say once the guest has
+  // produced its first picture. UI thread only. See SetNativeWindow().
+  bool painted_once_ = false;
 };
 
 }  // namespace ui

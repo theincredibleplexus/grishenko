@@ -116,6 +116,17 @@ void AndroidWindow::SetNativeWindow(ANativeWindow* native_window) {
   if (receiver.IsWindowDestroyed()) {
     return;
   }
+  // A surface that has come back (the app returning to the front) is empty,
+  // and Android sends nothing like the "expose" other systems send to say so.
+  // Usually the guest's next frame asks for the paint that fills it. A guest
+  // that is standing still (a paused game) produces no next frame, and the UI
+  // drawn over it only asks for its next paint from inside a paint, so without
+  // this the screen stayed black until the game ran again.
+  // Not for the first surface of all: painting before the guest has produced
+  // a picture stalls its first present (see paint_pending_).
+  if (painted_once_) {
+    RequestPaint();
+  }
   OnFocusUpdate(true, receiver);
 }
 
