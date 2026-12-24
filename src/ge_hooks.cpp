@@ -52,6 +52,10 @@
 #include <windows.h>
 #include <shellapi.h>  // ShellExecuteW (WIN32_LEAN_AND_MEAN excludes it)
 #endif
+#if defined(__ANDROID__)
+#include <rex/logging/api.h>           // rex::FlushLogging (LaunchSelfDetached)
+#include <rex/platform_android_jni.h>  // GetAndroidJniEnv / GetAndroidActivity
+#endif
 
 // Freeze watchdog + per-stall pipeline diagnostics. These were always-on while
 // the frame-pacing freeze was being diagnosed: a 250ms-polling watchdog thread
@@ -59,6 +63,12 @@
 // via /dev/null on POSIX) and emits heavy logs, plus a per-present heartbeat.
 // They cost CPU every frame and have no place in a shipping build, so they are
 // gated behind this debug cvar (default OFF). Flip it on to investigate a stall.
+// Read in ge_app.h (OnConfigurePaths / ApplyCvarOverrides). Off on desktop so
+// saving behaves exactly as upstream there; GeApp forces it on for Android.
+REXCVAR_DEFINE_BOOL(ge_save_baseline, false, "Config",
+                    "Save only settings changed since boot, and keep ge_cvars.txt "
+                    "overrides out of ge.toml");
+
 REXCVAR_DEFINE_BOOL(ge_freeze_diag, false, "GPU",
                     "GoldenEye: enable the freeze watchdog + per-stall pipeline diagnostics "
                     "(heavy logging + guest-thread stack walks; OFF in shipping builds)")
@@ -84,10 +94,47 @@ void LaunchSelfDetached() {
   ShellExecuteW(nullptr, L"open", exe_path, nullptr,
                 workdir.empty() ? nullptr : workdir.c_str(), SW_SHOWNORMAL);
 }
+#elif defined(__ANDROID__)
+// Android: ask the activity to relaunch the app (GoldenEyeActivity.requestRestart,
+// the same start-a-fresh-task-then-exit path the boot watchdog uses). On
+// success this does not return: the Java side ends the process once the new
+// launch is queued. The menu has already saved ge.toml by the time this runs.
+void LaunchSelfDetached() {
+  REXKRNL_INFO("GERESTART requesting relaunch");
+  // The relaunch hard-exits the process; get the log (including the settings
+  // trail just written) onto disk first.
+  rex::FlushLogging();
+  const char* failed_step = nullptr;
+  JNIEnv* env = rex::GetAndroidJniEnv();
+  jobject activity = rex::GetAndroidActivity();
+  if (!env || !activity) {
+    failed_step = "no JNI environment or activity";
+  } else {
+    jclass cls = env->GetObjectClass(activity);
+    jmethodID method = cls ? env->GetMethodID(cls, "requestRestart", "()V") : nullptr;
+    if (!method) {
+      failed_step = "requestRestart() not found on the activity";
+    } else {
+      env->CallVoidMethod(activity, method);
+      if (env->ExceptionCheck()) {
+        failed_step = "requestRestart() threw";
+      }
+    }
+    if (env->ExceptionCheck()) {
+      env->ExceptionClear();
+    }
+    if (cls) {
+      env->DeleteLocalRef(cls);
+    }
+  }
+  if (failed_step) {
+    // The caller still quits; the player starts the app again by hand.
+    REXKRNL_WARN("GERESTART failed: {}", failed_step);
+  }
+}
 #else
-// Non-Windows (incl. Android): no in-process relaunch. "Save & Restart" still
-// writes the new config; the player relaunches the app manually. An Android
-// auto-restart would require an Activity recreate via JNI - out of scope here.
+// Other platforms: no in-process relaunch. "Save & Restart" still writes the
+// new config; the player relaunches the app manually.
 void LaunchSelfDetached() {}
 #endif
 }  // namespace ge

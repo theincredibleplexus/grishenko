@@ -76,3 +76,22 @@ else()
 endif()
 
 rexglue_setup_target(ge)
+
+# Build info for the log header (app version + a build id). Regenerated on
+# every build by a script so the id is never stale; only src/main.cpp includes
+# the header, so a new id recompiles one file.
+set(GE_BUILDINFO_DIR "${CMAKE_CURRENT_BINARY_DIR}/ge_buildinfo")
+set(GE_BUILDINFO_ARGS
+    "-DGAME_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+    "-DSDK_DIR=${REXSDK_DIR}"
+    "-DOUT=${GE_BUILDINFO_DIR}/ge_build_info.h"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ge_buildinfo.cmake")
+file(MAKE_DIRECTORY "${GE_BUILDINFO_DIR}")
+execute_process(COMMAND "${CMAKE_COMMAND}" ${GE_BUILDINFO_ARGS})
+add_custom_target(ge_buildinfo
+    COMMAND "${CMAKE_COMMAND}" ${GE_BUILDINFO_ARGS}
+    BYPRODUCTS "${GE_BUILDINFO_DIR}/ge_build_info.h"
+    COMMENT "Updating build info"
+    VERBATIM)
+add_dependencies(ge ge_buildinfo)
+target_include_directories(ge PRIVATE "${GE_BUILDINFO_DIR}")

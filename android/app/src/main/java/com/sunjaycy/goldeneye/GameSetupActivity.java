@@ -103,7 +103,12 @@ public class GameSetupActivity extends Activity {
         // native "missing files" error screen with no way to fix it.
         String rejected = readRejectionSummary();
         if (rejected == null && resolveGameRoot() != null) {
-            launchGame();
+            if (offerRecoveryIfNeeded()) {
+                return;
+            }
+            // Opened again while a game is running (app icon, a front-end, a
+            // script): bring that game back rather than starting another.
+            launchGame(false);
             return;
         }
         buildUi();
@@ -273,11 +278,99 @@ public class GameSetupActivity extends Activity {
         }
     }
 
-    private void launchGame() {
+    /**
+     * @param needFresh the caller changed something a running game would not
+     *                  pick up (settings reset, another game folder)
+     */
+    private void launchGame(boolean needFresh) {
+        GameLaunch.Action action =
+                GameLaunch.decide(GoldenEyeActivity.isGameAlive(), needFresh);
+        ShellLog.i(TAG, "launch game: " + action);
         Intent intent = new Intent(this, GoldenEyeActivity.class);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        int flags = Intent.FLAG_ACTIVITY_NEW_TASK;
+        if (GameLaunch.closesExistingScreen(action)) {
+            flags |= Intent.FLAG_ACTIVITY_CLEAR_TASK;
+        }
+        intent.addFlags(flags);
         startActivity(intent);
         finish();  // never sit on the back stack behind the game
+        if (GameLaunch.endsProcess(action)) {
+            // Same idea as GoldenEyeActivity.relaunchSelf: the queued launch
+            // brings the game up in a new process once this one is gone.
+            try {
+                Thread.sleep(150);
+            } catch (InterruptedException ignored) {
+            }
+            android.os.Process.killProcess(android.os.Process.myPid());
+        }
+    }
+
+    // --- recovery after repeated failed starts -----------------------------
+
+    /**
+     * If the game has failed to start several times in a row and there is a
+     * saved settings file that could be the cause, ask what to do instead of
+     * launching. Never automatic: a stalled start is common and usually has
+     * nothing to do with settings, so the choice stays with the player.
+     */
+    private boolean offerRecoveryIfNeeded() {
+        File ext = getExternalFilesDir(null);
+        if (ext == null) {
+            return false;
+        }
+        final File stateFile = new File(ext, "boot.state");
+        final File configFile = new File(ext, "user/ge.toml");
+        final int failed = BootState.read(stateFile);
+        if (!BootState.shouldOfferRecovery(failed, configFile.isFile())) {
+            return false;
+        }
+        ShellLog.init(ext);
+        ShellLog.i(TAG, "recovery prompt shown (failedBoots=" + failed + ")");
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setBackgroundColor(Color.BLACK);
+        int pad = dp(24);
+        col.setPadding(pad, pad, pad, pad);
+
+        col.addView(text("Goldeneyes", 22, Color.WHITE, true));
+        col.addView(spacer(dp(12)));
+        col.addView(text("Goldeneyes didn't start the last " + failed + " times.", 16,
+                         Color.WHITE, false));
+        col.addView(spacer(dp(8)));
+        col.addView(text(
+            "You can try again, or put the settings back to how they were when the app "
+            + "was installed. Saved games are not affected.",
+            14, 0xFFCCCCCC, false));
+        col.addView(spacer(dp(20)));
+
+        Button retry = new Button(this);
+        retry.setText("Try again");
+        retry.setOnClickListener(v -> {
+            ShellLog.i(TAG, "recovery choice: try again");
+            BootState.write(stateFile, 0);
+            launchGame(true);
+        });
+        col.addView(retry);
+        col.addView(spacer(dp(8)));
+
+        Button reset = new Button(this);
+        reset.setText("Reset settings and try again");
+        reset.setOnClickListener(v -> {
+            boolean done = BootState.resetSettings(configFile);
+            ShellLog.i(TAG, "recovery choice: reset settings (" + (done ? "done" : "failed") + ")");
+            BootState.write(stateFile, 0);
+            launchGame(true);
+        });
+        col.addView(reset);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Color.BLACK);
+        scroll.addView(col, new ScrollView.LayoutParams(
+            ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+        setContentView(scroll);
+        retry.requestFocus();  // so a controller's A button means "try again"
+        return true;
     }
 
     // --- UI ----------------------------------------------------------------
@@ -289,7 +382,7 @@ public class GameSetupActivity extends Activity {
         int pad = dp(24);
         col.setPadding(pad, pad, pad, pad);
 
-        col.addView(text("GoldenEye 007", 22, Color.WHITE, true));
+        col.addView(text("Goldeneyes", 22, Color.WHITE, true));
         col.addView(spacer(dp(12)));
         col.addView(text(
             "No game files found.\n\n"
@@ -481,7 +574,7 @@ public class GameSetupActivity extends Activity {
             return;
         }
         Log.i(TAG, "game data root set to " + dir);
-        launchGame();
+        launchGame(true);
     }
 
     /** First entry of SAMPLE_FILES absent from dir, or null when all are present. */

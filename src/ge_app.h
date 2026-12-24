@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <string>
 #include <thread>
 
@@ -34,6 +35,11 @@
 #include "ge_input_map.h"
 #include "ge_replay.h"
 #include "ge_touchpad.h"
+
+#include "ge_build_info.h"  // generated: GE_APP_NAME / GE_APP_VERSION / GE_BUILD_ID
+
+// Defined in ge_hooks.cpp.
+REXCVAR_DECLARE(bool, ge_save_baseline);
 
 // Relaunch the current executable as a fresh process (implemented in
 // ge_hooks.cpp, which owns the Win32 includes). Used by the ONLINE menu's
@@ -62,7 +68,6 @@ class GeApp : public rex::ReXApp {
   // GoldenEye boot defaults. Runs before the config file is loaded, so these
   // are just defaults -- ge.toml (written by the in-game menu) overrides them.
   void OnConfigurePaths(rex::PathConfig& paths) override {
-    (void)paths;
     // NOTE: vsync is NOT forced here. Its SDK default is false (off), so the
     // in-menu toggle persists: turning it ON differs from default -> written to
     // ge.toml; OFF == default -> not written but still boots off. Forcing it here
@@ -76,6 +81,12 @@ class GeApp : public rex::ReXApp {
     // re-enable it alongside ours (double-input / cursor fight).
     rex::cvar::SetFlagByName("mnk_mode", "false");
 #if defined(__ANDROID__)
+    // Settings file. The SDK default is "<folder of the executable>/ge.toml",
+    // which on Android is a place the app cannot write, so nothing the pause
+    // menu saved ever survived a restart. Keep it with the other user data.
+    paths.config_path = paths.user_data_root / "ge.toml";
+    // Save only what the owner changes (see the end of this function).
+    rex::cvar::SetFlagByName("ge_save_baseline", "true");
     // Register the dual-screen JNI methods with ART before the Java side can
     // call them (it additionally gates on a live render loop). See
     // ge_android_ds.cpp for why System.loadLibrary can't do this.
@@ -139,6 +150,16 @@ class GeApp : public rex::ReXApp {
     // choice would never persist. The throttle is the same story: its default
     // lives in its REXCVAR_DEFINE and it is tuned live from the pause menu, so
     // it is never written here (writing default==default is a no-op anyway).
+
+    // Everything set above (and on the command line) is this build's idea of
+    // the defaults, not a choice the owner made. Marking the baseline here --
+    // before ge.toml loads -- means a later save writes only what differs from
+    // these values, so a future build can change its defaults without an old
+    // ge.toml pinning the previous ones.
+    if (REXCVAR_GET(ge_save_baseline)) {
+      rex::cvar::MarkSaveBaseline();
+    }
+    config_file_ = paths.config_path;
   }
 
   // Runs right after rex::InitLogging(), still early in SetupEnvironment --
@@ -162,6 +183,52 @@ class GeApp : public rex::ReXApp {
     // Last, so a pushed file can override every default set in
     // OnConfigurePaths above. See ApplyCvarOverrides for why this exists.
     ApplyCvarOverrides(user_data_root() / "ge_cvars.txt");
+
+    // Session header: which build this is and which settings are in effect, so
+    // a log on its own answers "what was running?".
+    REXKRNL_INFO("GEDIAG session app=\"{} {}\" build=\"{}\"", GE_APP_NAME, GE_APP_VERSION,
+                 GE_BUILD_ID);
+    // The file is read before the log is open, so a file that could not be
+    // read is reported here: otherwise settings vanish with nothing to show why.
+    const std::string config_status = rex::cvar::LastLoadConfigStatus();
+    REXKRNL_INFO("GECFG file={} loaded={} baseline={} status={}", config_file_.string(),
+                 rex::cvar::LastLoadConfigCount(), rex::cvar::HasSaveBaseline(), config_status);
+    if (config_status.rfind("unreadable", 0) == 0) {
+      REXKRNL_WARN("GECFG settings file could not be read, defaults are in use: {}",
+                   config_status);
+    }
+    {
+      const std::string active = rex::cvar::SerializeForSave();
+      if (active.empty()) {
+        REXKRNL_INFO("GECFG active (none)");
+      }
+      size_t start = 0;
+      while (start < active.size()) {
+        size_t end = active.find('\n', start);
+        if (end == std::string::npos) end = active.size();
+        if (end > start) {
+          REXKRNL_INFO("GECFG active {}", active.substr(start, end - start));
+        }
+        start = end + 1;
+      }
+      for (const auto& name : rex::cvar::ListSessionOverrides()) {
+        REXKRNL_INFO("GECFG override {}={}", name, rex::cvar::GetFlagByName(name));
+      }
+    }
+    settings_snapshot_ = rex::cvar::SnapshotValues();
+  }
+
+  // Save settings, leaving a trail in the log of what changed since the last
+  // save (or since boot).
+  void PersistConfigLogged() {
+    auto now = rex::cvar::SnapshotValues();
+    const auto changes = rex::cvar::DiffSnapshots(settings_snapshot_, now);
+    for (const auto& change : changes) {
+      REXKRNL_INFO("GECFG changed {}: {} -> {}", change.name, change.old_value, change.new_value);
+    }
+    settings_snapshot_ = std::move(now);
+    PersistConfig();
+    REXKRNL_INFO("GECFG saved ({} changed)", changes.size());
   }
 
   // Register the ESC pause-menu keybind and (conditionally) the overlay
@@ -310,6 +377,11 @@ class GeApp : public rex::ReXApp {
   std::string android_game_root_note_;
 #endif
 
+  // Settings file in use (set in OnConfigurePaths) and the values as of the
+  // last save, for the GECFG trail.
+  std::filesystem::path config_file_;
+  std::map<std::string, std::string> settings_snapshot_;
+
   // Apply "name=value" cvar overrides from a text file, if one exists.
   //
   // Android reads no config file and takes no CLI, so cvars are otherwise
@@ -363,7 +435,12 @@ class GeApp : public rex::ReXApp {
       if (name.empty()) {
         continue;
       }
-      if (rex::cvar::SetFlagByName(name, value)) {
+      // With the save baseline on, an override lasts for this run only and is
+      // never copied into ge.toml by a later save.
+      const bool ok = REXCVAR_GET(ge_save_baseline)
+                          ? rex::cvar::SetSessionOverride(name, value)
+                          : rex::cvar::SetFlagByName(name, value);
+      if (ok) {
         REXKRNL_INFO("GECVAR override applied: {}={}", name, value);
         ++applied;
       } else {
@@ -417,7 +494,7 @@ class GeApp : public rex::ReXApp {
       // Persist the choice: update the cvar (so SaveConfig writes it) and flush
       // ge.toml now. Without this the window changes but reverts next boot.
       rex::cvar::SetFlagByName("fullscreen", v ? "true" : "false");
-      PersistConfig();
+      PersistConfigLogged();
       // Defer off the paint thread: applying a window/surface change from inside
       // the ImGui draw (which runs during the presenter's paint) tears down the
       // surface being painted and crashes. Running it from the UI loop between
@@ -426,7 +503,7 @@ class GeApp : public rex::ReXApp {
         if (window()) window()->SetFullscreen(v);
       });
     };
-    cb.persist_config = [this] { PersistConfig(); };
+    cb.persist_config = [this] { PersistConfigLogged(); };
     cb.overlays_changed = [this] {
       // Deferred: the menu invokes this from inside the drawer's draw, and
       // creating/destroying dialogs mid-draw is the same hazard as the

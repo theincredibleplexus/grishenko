@@ -9,6 +9,7 @@ import android.hardware.display.DisplayManager;
 import android.hardware.input.InputManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
@@ -32,6 +33,9 @@ import java.io.FileOutputStream;
 import java.io.FileReader;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 
 /**
  * Thin Java shell over NativeActivity.
@@ -96,8 +100,27 @@ public class GoldenEyeActivity extends NativeActivity {
 
     private volatile boolean relaunching;
     private volatile boolean stopWatchdog;
+
+    /** True while a game screen exists in this process (see GameLaunch). */
+    private static volatile boolean gameAlive;
+
+    static boolean isGameAlive() {
+        return gameAlive;
+    }
+
+    /**
+     * How long the native side gets to shut down by itself once Android has
+     * destroyed the game screen, before the process is ended regardless.
+     */
+    private static final int EXIT_AFTER_DESTROY_MS = 2500;
     private int attempt;
     private Thread watchdogThread;
+
+    // Boots that have not reached gameplay yet (see BootState), and the heat
+    // lines for shell.log (see ShellDiag.Heat).
+    private File bootStateFile;
+    private ShellDiag.Heat heat;
+    private String lastDisplayDescription;
 
     // Loading overlay (own thread; main Looper is unusable while the guest wedges)
     private HandlerThread overlayThread;
@@ -125,17 +148,31 @@ public class GoldenEyeActivity extends NativeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        gameAlive = true;
         attempt = getIntent() != null ? getIntent().getIntExtra(ATTEMPT_EXTRA, 0) : 0;
 
         // Start each launch with a fresh log so the watchdog only sees THIS
         // process's "rendered#" markers (the runtime appends across launches).
+        // The previous log is set aside and bundled rather than deleted, so the
+        // evidence of a crash or a bad session survives the next launch.
+        File filesDir = null;
         try {
-            File log = new File(getExternalFilesDir(null), "ge.log");
-            if (log.exists()) {
-                log.delete();
-            }
+            filesDir = getExternalFilesDir(null);
         } catch (Throwable t) {
             // best-effort
+        }
+        if (filesDir != null) {
+            ShellLog.init(filesDir);
+            // Counted as failed until frames are on screen (bootWatchdogRun).
+            bootStateFile = new File(filesDir, "boot.state");
+            int failedBoots = BootState.read(bootStateFile) + 1;
+            BootState.write(bootStateFile, failedBoots);
+            ShellDiag.log("---- start ----");
+            ShellDiag.logHeader(this, attempt, failedBoots);
+            ShellDiag.logLastExit(this, filesDir);
+            if (LogBundle.stashPrevious(filesDir)) {
+                startLogBundle(filesDir);
+            }
         }
 
         // First-install shader/pipeline storage seed: gives the runtime's
@@ -158,11 +195,16 @@ public class GoldenEyeActivity extends NativeActivity {
 
         hideSystemUi();
 
+        lastDisplayDescription = ShellDiag.describeDisplay(this);
+        ShellDiag.log("display " + lastDisplayDescription);
+        heat = new ShellDiag.Heat(this);
+        heat.start();
+
         overlayThread = new HandlerThread("ge-overlay");
         overlayThread.start();
         overlayHandler = new Handler(overlayThread.getLooper());
 
-        Log.i(TAG, "boot attempt " + attempt + " -> watchdog armed (" + BOOT_WATCHDOG_MS + "ms)");
+        ShellDiag.log("boot attempt " + attempt + " -> watchdog armed (" + BOOT_WATCHDOG_MS + "ms)");
         watchdogThread = new Thread(this::bootWatchdogRun, "ge-boot-watchdog");
         watchdogThread.setDaemon(true);
         watchdogThread.start();
@@ -174,7 +216,10 @@ public class GoldenEyeActivity extends NativeActivity {
             displayListener = new DisplayManager.DisplayListener() {
                 @Override public void onDisplayAdded(int displayId) { updateSecondaryDisplay(); }
                 @Override public void onDisplayRemoved(int displayId) { updateSecondaryDisplay(); }
-                @Override public void onDisplayChanged(int displayId) { updateSecondaryDisplay(); }
+                @Override public void onDisplayChanged(int displayId) {
+                    updateSecondaryDisplay();
+                    noteDisplayChange();
+                }
             };
             displayManager.registerDisplayListener(displayListener, null);
         }
@@ -191,6 +236,61 @@ public class GoldenEyeActivity extends NativeActivity {
             };
             inputManager.registerInputDeviceListener(inputDeviceListener, null);
         }
+    }
+
+    /**
+     * Zip the previous session's logs in the background. Shared storage first
+     * (Download/Goldeneyes/logs: reachable from a file manager or over USB),
+     * the app's own folder if that cannot be written.
+     */
+    private void startLogBundle(final File filesDir) {
+        Thread t = new Thread(() -> {
+            try {
+                File preferred = new File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                    "Goldeneyes/logs");
+                File fallback = new File(filesDir, "logs");
+                // Named after when that session's log was last written.
+                long ended = new File(filesDir, "ge.prev.log").lastModified();
+                String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
+                    .format(new Date(ended > 0 ? ended : System.currentTimeMillis()));
+                File zip = LogBundle.write(filesDir, preferred, fallback, stamp);
+                if (zip != null) {
+                    LogBundle.prune(zip.getParentFile());
+                    ShellDiag.log("previous session's logs saved: " + zip.getAbsolutePath());
+                } else {
+                    ShellDiag.warn("previous session's logs could not be saved");
+                }
+            } catch (Throwable e) {
+                ShellDiag.warn("log bundle failed: " + e);
+            }
+        }, "ge-logbundle");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
+    }
+
+    /** Log a screen mode / refresh rate change (the listener also fires for other reasons). */
+    private void noteDisplayChange() {
+        String now = ShellDiag.describeDisplay(this);
+        if (!now.equals(lastDisplayDescription)) {
+            lastDisplayDescription = now;
+            ShellDiag.log("display changed " + now);
+        }
+    }
+
+    /**
+     * Restart the app. Called from native code (ge::LaunchSelfDetached in
+     * ge_hooks.cpp) for the pause menu's "restart to apply" buttons, after the
+     * settings have been saved. Does not return: relaunchSelf ends the process
+     * once the new launch is queued.
+     */
+    public void requestRestart() {
+        ShellDiag.log("restart requested by the game");
+        if (bootStateFile != null) {
+            BootState.write(bootStateFile, 0);  // deliberate, not a failed boot
+        }
+        relaunchSelf(0);
     }
 
     /**
@@ -273,7 +373,8 @@ public class GoldenEyeActivity extends NativeActivity {
                 return;
             }
             if (hasStartedPresenting()) {
-                Log.i(TAG, "boot attempt " + attempt + " OK (presenting)");
+                ShellDiag.log("boot attempt " + attempt + " OK (presenting)");
+                clearFailedBoots();
                 hideOverlay();
                 // The render loop is live, so native init (including the
                 // RegisterNatives for the dual-screen JNI methods) finished long
@@ -288,7 +389,8 @@ public class GoldenEyeActivity extends NativeActivity {
                 // Native vetoed the guest launch (required game files absent)
                 // and stays alive; this boot is not a wedge to retry -- turn
                 // the spinner into the error screen and stop.
-                Log.w(TAG, "boot attempt " + attempt + " -> missing game files, showing error");
+                ShellDiag.warn("boot attempt " + attempt + " -> missing game files, showing error");
+                clearFailedBoots();  // not something a settings reset would fix
                 showBootError(missing);
                 return;
             }
@@ -298,15 +400,23 @@ public class GoldenEyeActivity extends NativeActivity {
         }
         String missing = readMissingFilesError();
         if (missing != null) {
+            ShellDiag.warn("boot attempt " + attempt + " -> missing game files, showing error");
+            clearFailedBoots();
             showBootError(missing);
             return;
         }
         if (attempt + 1 >= MAX_BOOT_ATTEMPTS) {
-            Log.w(TAG, "boot stalled after " + MAX_BOOT_ATTEMPTS + " attempts; giving up");
+            ShellDiag.warn("boot stalled after " + MAX_BOOT_ATTEMPTS + " attempts; giving up");
             return;
         }
-        Log.w(TAG, "boot attempt " + attempt + " STALLED (no frames) -> relaunching");
+        ShellDiag.warn("boot attempt " + attempt + " STALLED (no frames) -> relaunching");
         relaunchSelf(attempt + 1);
+    }
+
+    private void clearFailedBoots() {
+        if (bootStateFile != null) {
+            BootState.write(bootStateFile, 0);
+        }
     }
 
     /**
@@ -555,12 +665,20 @@ public class GoldenEyeActivity extends NativeActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        ShellDiag.log("resume");
+        if (heat != null) {
+            heat.resume();
+        }
         updateSecondaryDisplay();
         updateTouchControls();
     }
 
     @Override
     protected void onPause() {
+        ShellDiag.log("pause");
+        if (heat != null) {
+            heat.pause();
+        }
         // Drop the secondary surface while backgrounded; native tears its surface
         // down cleanly and re-creates it on the next resume.
         teardownSecondaryDisplay();
@@ -853,6 +971,11 @@ public class GoldenEyeActivity extends NativeActivity {
 
     @Override
     protected void onDestroy() {
+        ShellDiag.log("destroy finishing=" + isFinishing() + " relaunching=" + relaunching);
+        gameAlive = false;
+        if (heat != null) {
+            heat.stop();
+        }
         stopWatchdog = true;
         if (watchdogThread != null) {
             watchdogThread.interrupt();
@@ -869,7 +992,37 @@ public class GoldenEyeActivity extends NativeActivity {
         if (overlayThread != null) {
             overlayThread.quitSafely();
         }
+        // The engine cannot be shut down and started again inside one process:
+        // its guest threads keep running and the native shutdown below waits on
+        // them. That used to leave this (UI) thread stuck for good -- a black
+        // screen with the music still playing when the app was opened again,
+        // or a game running unseen after Back. So a destroyed game screen
+        // always ends the process; the native side gets a moment to finish by
+        // itself first.
+        startExitTimer();
         super.onDestroy();
+        ShellDiag.log("destroy done -> ending process");
+        endProcess();
+    }
+
+    private void startExitTimer() {
+        Thread timer = new Thread(() -> {
+            try {
+                Thread.sleep(EXIT_AFTER_DESTROY_MS);
+            } catch (InterruptedException e) {
+                return;
+            }
+            ShellDiag.warn("native shutdown still running after " + EXIT_AFTER_DESTROY_MS
+                    + "ms -> ending process");
+            endProcess();
+        }, "ge-exit-timer");
+        timer.setDaemon(true);
+        timer.start();
+    }
+
+    /** Ends the process at once, without running static destructors under a live game. */
+    private static void endProcess() {
+        android.os.Process.killProcess(android.os.Process.myPid());
     }
 
     @Override
