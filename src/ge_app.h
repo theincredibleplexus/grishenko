@@ -18,6 +18,7 @@
 #include <rex/ui/window.h>
 #include <rex/ui/windowed_app_context.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -35,6 +36,7 @@
 #include "ge_input_map.h"
 #include "ge_replay.h"
 #include "ge_touchpad.h"
+#include "menu/ge_menu_assets.h"
 
 #include "ge_build_info.h"  // generated: GE_APP_NAME / GE_APP_VERSION / GE_BUILD_ID
 
@@ -231,6 +233,24 @@ class GeApp : public rex::ReXApp {
     REXKRNL_INFO("GECFG saved ({} changed)", changes.size());
   }
 
+  // The menu's fonts go into the overlay's font atlas, made at the size this
+  // screen needs so the text is sharp. Called once, while the overlay drawer
+  // is being created; the window is open by then.
+  void OnConfigureFonts(ImFontAtlas* atlas) override {
+    float u = 1.0f;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    if (window()) {
+      width = window()->GetActualPhysicalWidth();
+      height = window()->GetActualPhysicalHeight();
+      if (width > 0 && height > 0) {
+        u = std::min(static_cast<float>(height) / 1080.0f, static_cast<float>(width) / 1920.0f);
+      }
+    }
+    REXKRNL_INFO("GEMENU fonts: window is {}x{}", width, height);
+    ge::menu::ConfigureFonts(atlas, u);
+  }
+
   // Register the ESC pause-menu keybind and (conditionally) the overlay
   // dialogs once the ImGui drawer exists.
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
@@ -288,6 +308,8 @@ class GeApp : public rex::ReXApp {
       menu_ = nullptr;
     }
     postfx_.reset();
+    // The logo's texture belongs to the drawer, which goes away after this.
+    ge::menu::GetLogo().Release();
   }
 
   // Called on the UI thread immediately before the main guest thread starts.

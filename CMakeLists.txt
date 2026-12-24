@@ -23,6 +23,9 @@ set(GE_SOURCES
     src/ge_hooks.cpp
     src/ge_gamestate.cpp
     src/ge_menu.cpp
+    src/menu/ge_menu_assets.cpp   # its fonts and logo, from the bytes embedded below
+    src/menu/ge_menu_image.cpp    # shrinking a picture and turning it into ink (unit-tested)
+    src/menu/ge_menu_image_decode.cpp  # reading a PNG (thirdparty/stb)
     src/menu/ge_menu_layout.cpp   # the pause menu described as data (unit-tested: tests/)
     src/menu/ge_menu_metrics.cpp  # where its parts sit on the screen (unit-tested)
     src/menu/ge_menu_nav.cpp      # moving around it and changing things (unit-tested)
@@ -99,3 +102,48 @@ add_custom_target(ge_buildinfo
     VERBATIM)
 add_dependencies(ge ge_buildinfo)
 target_include_directories(ge PRIVATE "${GE_BUILDINFO_DIR}")
+
+# Fonts and artwork for the menu, compiled into the game (cmake/ge_embed.cmake).
+#
+# The typewriter font ships with the source (resources/fonts, SIL Open Font
+# Licence). The display font and the logo are the builder's own files and are
+# never part of this repository: they are read from GE_BRANDING_DIR if they are
+# there. Without them the game builds and runs just the same, with the
+# typewriter font in their place and the logo's spot left to the title text.
+set(GE_BRANDING_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../branding" CACHE PATH
+    "Folder holding your own display font (007 GoldenEye.ttf) and logo (logo-goldeneye-007.png); optional")
+set(GE_EMBED_DIR "${CMAKE_CURRENT_BINARY_DIR}/ge_embed")
+file(MAKE_DIRECTORY "${GE_EMBED_DIR}")
+set(GE_EMBED_HEADERS "")
+function(ge_embed symbol input)
+    set(header "${GE_EMBED_DIR}/ge_embed_${symbol}.h")
+    add_custom_command(
+        OUTPUT "${header}"
+        COMMAND "${CMAKE_COMMAND}" "-DINPUT=${input}" "-DOUTPUT=${header}" "-DSYMBOL=${symbol}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ge_embed.cmake"
+        DEPENDS "${input}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ge_embed.cmake"
+        COMMENT "Embedding ${symbol}"
+        VERBATIM)
+    set(GE_EMBED_HEADERS ${GE_EMBED_HEADERS} "${header}" PARENT_SCOPE)
+endfunction()
+ge_embed(type_regular "${CMAKE_CURRENT_SOURCE_DIR}/resources/fonts/CourierPrime-Regular.ttf")
+ge_embed(type_bold "${CMAKE_CURRENT_SOURCE_DIR}/resources/fonts/CourierPrime-Bold.ttf")
+set(GE_DISPLAY_FONT_FILE "${GE_BRANDING_DIR}/007 GoldenEye.ttf")
+set(GE_LOGO_FILE "${GE_BRANDING_DIR}/logo-goldeneye-007.png")
+if(EXISTS "${GE_DISPLAY_FONT_FILE}")
+    ge_embed(display_font "${GE_DISPLAY_FONT_FILE}")
+    target_compile_definitions(ge PRIVATE GE_HAVE_DISPLAY_FONT=1)
+    message(STATUS "Menu artwork: display font found")
+else()
+    message(STATUS "Menu artwork: no display font in ${GE_BRANDING_DIR}; the typewriter font is used")
+endif()
+if(EXISTS "${GE_LOGO_FILE}")
+    ge_embed(logo "${GE_LOGO_FILE}")
+    target_compile_definitions(ge PRIVATE GE_HAVE_LOGO=1)
+    message(STATUS "Menu artwork: logo found")
+else()
+    message(STATUS "Menu artwork: no logo in ${GE_BRANDING_DIR}; the menu shows its title in text")
+endif()
+add_custom_target(ge_embed_headers DEPENDS ${GE_EMBED_HEADERS})
+add_dependencies(ge ge_embed_headers)
+target_include_directories(ge PRIVATE "${GE_EMBED_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty")
