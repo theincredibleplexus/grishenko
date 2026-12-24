@@ -47,6 +47,7 @@ enum class ActionId : uint8_t {
   kResetBenchmark,
   kResetPad,
   kChangeFolder,
+  kSaves,
 };
 
 // One setting given one value.

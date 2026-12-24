@@ -603,6 +603,12 @@ class GeApp : public rex::ReXApp {
         LeaveGame("change game folder");
       });
     };
+    cb.request_saves = [this] {
+      app_context().CallInUIThreadDeferred([this] {
+        ge::shell::RequestSaves();  // does not return when it works
+        LeaveGame("saved games screen");
+      });
+    };
     cb.get_fullscreen = [this] { return window() && window()->IsFullscreen(); };
     cb.request_fullscreen = [this](bool v) {
       // Persist the choice: update the cvar (so SaveConfig writes it) and flush

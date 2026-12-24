@@ -314,6 +314,21 @@ public class GoldenEyeActivity extends NativeActivity {
     }
 
     /**
+     * Close the game and open the saved games screen, where they can be
+     * exported and imported. Called from native code (ge::shell::RequestSaves)
+     * for the pause menu's "Export or import saves", after the settings have
+     * been saved. Does not return: the saved games can only be swapped while
+     * the game is not running, so the process ends as for a change of folder.
+     */
+    public void requestSaves() {
+        ShellDiag.log("saved games screen requested by the game");
+        if (bootStateFile != null) {
+            BootState.write(bootStateFile, 0);  // deliberate, not a failed boot
+        }
+        replaceProcessWith(new Intent(this, SavesActivity.class));
+    }
+
+    /**
      * Close the game for good. Called from native code (ge::shell::RequestQuit)
      * for the pause menu's "Quit game", after the settings have been saved and
      * the game's own threads told to stop. Does not return.

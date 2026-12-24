@@ -147,6 +147,16 @@ void RequestChangeFolder() {
   call.env()->CallVoidMethod(call.activity(), call.method());
 }
 
+void RequestSaves() {
+  REXKRNL_INFO("GESHELL asking for the saved games screen");
+  rex::FlushLogging();  // the shell ends the process
+  ActivityCall call("saved games screen", "requestSaves", "()V");
+  if (!call.ready()) {
+    return;
+  }
+  call.env()->CallVoidMethod(call.activity(), call.method());
+}
+
 void Rumble(int left, int right, int with) {
   ActivityCall call("rumble", "rumble", "(III)V");
   if (!call.ready()) {

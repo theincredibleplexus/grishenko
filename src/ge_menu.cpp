@@ -255,6 +255,10 @@ class GeMenuDialog::Actions final : public ge::menu::ActionsPort {
         save();
         if (cb.request_change_folder) cb.request_change_folder();
         break;
+      case ActionId::kSaves:
+        save();
+        if (cb.request_saves) cb.request_saves();
+        break;
     }
   }
 

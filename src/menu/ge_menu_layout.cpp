@@ -384,6 +384,8 @@ constexpr Row kGameRows[] = {
     Action("game.resume", "RESUME", ActionId::kResume, "Back to the game."),
     SubPage("game.online_open", "ONLINE PLAY", "game.online",
             "Play with friends over a shared server.", kDesktop),
+    Action("game.saves", "EXPORT OR IMPORT SAVES", ActionId::kSaves,
+           "Closes the game and opens the saved games screen.", kAndroid),
     Action("game.change_folder", "CHANGE GAME FOLDER", ActionId::kChangeFolder,
            "Closes the game and asks where your game files are.", kAndroid),
     SubPage("game.advanced_open", "ADVANCED", "game.advanced",

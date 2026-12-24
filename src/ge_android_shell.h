@@ -51,6 +51,10 @@ int ScreenRotation();
 // screen is on its way.
 void RequestChangeFolder();
 
+// Closes the game and opens the saved games screen (export and import). Does
+// not return when it works, for the same reason.
+void RequestSaves();
+
 // Closes the game's screen, takes it off the recent-apps list and ends the
 // process. Does not return when it works.
 void RequestQuit();
@@ -80,6 +84,7 @@ struct Size {
 inline Size ScreenSize() { return {}; }
 inline int ScreenRotation() { return 0; }
 inline void RequestChangeFolder() {}
+inline void RequestSaves() {}
 
 #endif
 

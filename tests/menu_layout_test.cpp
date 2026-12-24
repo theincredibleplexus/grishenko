@@ -188,6 +188,14 @@ TEST_CASE("layout: a handheld gets its own rows", "[layout]") {
   CHECK_FALSE(HasAction(Desktop(), ActionId::kChangeFolder));
 }
 
+TEST_CASE("layout: saved games can be exported and imported where the app keeps them to itself",
+          "[layout]") {
+  // Android keeps each install's files to itself; on a desktop the saved
+  // games are ordinary files beside the game.
+  CHECK(HasAction(Handheld(), ActionId::kSaves));
+  CHECK_FALSE(HasAction(Desktop(), ActionId::kSaves));
+}
+
 TEST_CASE("layout: the weapon wheel has its switch wherever a controller is used", "[layout]") {
   CHECK(ReachableSettings(Handheld()).count("ge_weapon_wheel") == 1);
   CHECK(ReachableSettings(Desktop()).count("ge_weapon_wheel") == 1);

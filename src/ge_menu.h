@@ -66,6 +66,8 @@ class GeMenuDialog : public rex::ui::ImGuiDialog {
     std::function<ge::hold::Caption()> pause_caption;
     // Android: close the game and ask again where the game files are.
     std::function<void()> request_change_folder;
+    // Android: close the game and open the saved games screen.
+    std::function<void()> request_saves;
     // Android: the refresh rates the screen offers, in Hz, ascending.
     std::function<std::vector<int>()> refresh_rates;
     // Whether a second screen is connected.
