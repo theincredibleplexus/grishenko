@@ -8,6 +8,7 @@
 #pragma once
 
 #include <functional>
+#include <string>
 
 #include "ge_wheel_rules.h"
 
@@ -22,18 +23,27 @@ struct Pad {
   uint8_t dpad = 0;
 };
 
+// What the wheel asks of the game, on the game's own thread.
+struct Game {
+  void* context = nullptr;
+  // True if a mission is being played and the player has control (not the
+  // watch, not a cutscene). Asked only while the weapon button is down or the
+  // wheel is busy.
+  bool (*in_play)(void* context) = nullptr;
+  // The game's own text for the name of an item, or nothing. Asked for each
+  // thing carried as the wheel opens, so only when in_play has said yes.
+  std::u16string (*name_of)(void* context, int id) = nullptr;
+};
+
 // The game's thread, with every reading of the first controller and before
 // the game acts on it. Says what to change in that reading.
-//
-// in_play is asked only while the weapon button is down or the wheel is
-// busy: true if a mission is being played and the player has control (not the
-// watch, not a cutscene).
-Out OnPad(const Pad& pad, bool (*in_play)(void* context), void* context);
+Out OnPad(const Pad& pad, const Game& game);
 
 // What the wheel is showing.
 struct View {
   bool open = false;
   Places places;
+  char names[kMaxPlaces][kLongestName + 1] = {};  // what each place is called
   int pointed = -1;
   int in_hand = -1;        // the place of the weapon in hand
   uint32_t opened_ms = 0;  // by NowMs

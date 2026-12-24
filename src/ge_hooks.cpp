@@ -2097,17 +2097,65 @@ bool ge_direct_equip(PPCContext* ctx, uint8_t* base, int32_t weapon_id);
 
 namespace {
 
+// What the weapon wheel's questions about the game are answered from.
+struct GeWheelGame {
+  PPCContext* ctx;
+  uint8_t* base;
+};
+
 // For the weapon wheel: a mission is being played and the player has control.
 // Asked only while the weapon button is down or the wheel is busy, and only
 // once the weapon bridge has found a live player.
 bool ge_wheel_in_play(void* context) {
-  uint8_t* base = static_cast<uint8_t*>(context);
+  uint8_t* base = static_cast<GeWheelGame*>(context)->base;
   const uint32_t player = ge_find_active_player(base, ge_find_active_viewport_player(base));
   if (!player) return false;
   if (LD32(base, GE_PAUSE_FLAG) != 0u) return false;             // paused
   if (LD32(base, player + GE_OFF_DISABLED) != 0u) return false;  // a cutscene has the controls
   if (LD32(base, player + GE_OFF_WATCH) != 0u) return false;     // the watch is up or on its way
   return true;
+}
+
+// For the weapon wheel: the game's own text for the name of an item, as its
+// watch lists what is carried -- the level's name for it where the level
+// gives one (the bug is a covert modem in Dam), else the item's usual one.
+// Nothing if the game has none to give.
+//
+// Asked as the wheel opens, so in a mission with a live player: the game's
+// routines used here read the current player without checking that there is
+// one. They only read. The text is 16-bit and ends with a line end.
+std::u16string ge_wheel_item_name(void* context, int id) {
+  constexpr int kLastItem = 0x58;                   // the last entry of the game's item table
+  constexpr uint32_t kLevelNameOff = 20u;           // a level's entry for an item: its name's text number
+  constexpr uint32_t kTextNotLoaded = 0x820074D0u;  // what the lookup gives for text that is not loaded
+  constexpr uint32_t kMostUnits = 64;
+  PPCContext* ctx = static_cast<GeWheelGame*>(context)->ctx;
+  uint8_t* base = static_cast<GeWheelGame*>(context)->base;
+  if (id < 0 || id > kLastItem || LD32(base, GE_BONDVIEW_CUR) == 0u) return {};
+
+  const PPCContext saved = *ctx;
+  ctx->r3.u64 = static_cast<uint32_t>(id);
+  sub_820C1870(*ctx, base);  // the level's entry for this item, or 0
+  const uint32_t entry = ctx->r3.u32;
+  const uint32_t level_text = entry >= 0x00010000u ? LD32(base, entry + kLevelNameOff) : 0u;
+  if (level_text != 0u) {
+    ctx->r3.u64 = level_text;
+    sub_82136AD8(*ctx, base);  // text by number
+  } else {
+    ctx->r3.u64 = static_cast<uint32_t>(id);
+    sub_820A42F0(*ctx, base);  // the item's usual name, as the watch lists it
+  }
+  const uint32_t at = ctx->r3.u32;
+  *ctx = saved;
+
+  std::u16string name;
+  if (at < 0x00010000u || at == kTextNotLoaded) return name;
+  for (uint32_t i = 0; i < kMostUnits; ++i) {
+    const char16_t unit = static_cast<char16_t>(LD16(base, at + 2u * i));
+    if (unit == 0) break;
+    name += unit;
+  }
+  return name;
 }
 
 // The weapon wheel (ge_wheel.h), on the first controller as the game is about
@@ -2118,7 +2166,7 @@ bool ge_wheel_in_play(void* context) {
 // cycle_press: the weapon-switch walker wants the game to see a press of that
 // same button on this reading. It is added after the wheel has had its say,
 // so the wheel never mistakes it for the player's.
-void ge_wheel_step(uint8_t* base, bool cycle_press) {
+void ge_wheel_step(PPCContext* ctx, uint8_t* base, bool cycle_press) {
   uint16_t buttons = LD16(base, GE_PAD0 + 0);
   ge::wheel::Pad pad;
   pad.button = (buttons & BTN_Y) != 0;
@@ -2126,7 +2174,9 @@ void ge_wheel_step(uint8_t* base, bool cycle_press) {
   pad.stick_y = static_cast<int16_t>(LD16(base, GE_PAD0 + 6));
   pad.dpad = static_cast<uint8_t>(
       buttons & (BTN_DPAD_UP | BTN_DPAD_DOWN | BTN_DPAD_LEFT | BTN_DPAD_RIGHT));
-  const ge::wheel::Out out = ge::wheel::OnPad(pad, &ge_wheel_in_play, base);
+  GeWheelGame at{ctx, base};
+  const ge::wheel::Game game{&at, &ge_wheel_in_play, &ge_wheel_item_name};
+  const ge::wheel::Out out = ge::wheel::OnPad(pad, game);
 
   uint16_t seen = static_cast<uint16_t>(buttons & ~BTN_Y);
   if (out.button || cycle_press) seen |= BTN_Y;
@@ -2149,7 +2199,7 @@ void ge_inject_keyboard(PPCRegister& /*r11*/) {
   PPCContext* ctx; uint8_t* base; getcb(ctx, base);
   bool cycle_press = false;
   ge_inject_inputs(base, ctx, cycle_press);
-  ge_wheel_step(base, cycle_press);
+  ge_wheel_step(ctx, base, cycle_press);
 }
 
 namespace {

@@ -2,6 +2,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <string>
 #include <string_view>
 
 #include "ge_gamestate.h"
@@ -470,4 +471,40 @@ TEST_CASE("wheel: what is carried includes gadgets, whose numbers are past the w
   const Places places = Arrange(snap.held_ids, snap.held_count);
   REQUIRE(places.count == 3);
   CHECK(places.ids[2] == 47);
+}
+
+TEST_CASE("wheel: the game's own name for an item is tidied for the display font", "[wheel]") {
+  using ge::wheel::TidyName;
+  // As the game's text has them: lower case, a line end, brackets.
+  CHECK(TidyName(u"pp7 (silenced)\n") == "PP7 SILENCED");
+  CHECK(TidyName(u"covert modem\n") == "COVERT MODEM");
+  CHECK(TidyName(u"d5k deutsche\n") == "D5K DEUTSCHE");
+  // The watch's title lines are padded with spaces.
+  CHECK(TidyName(u"   PP7\n") == "PP7");
+  CHECK(TidyName(u"bond's  watch\n") == "BONDS WATCH");
+  // Only the first line is the name.
+  CHECK(TidyName(u"bug\nsecond line") == "BUG");
+}
+
+TEST_CASE("wheel: a name from the game that cannot be shown gives nothing", "[wheel]") {
+  using ge::wheel::TidyName;
+  CHECK(TidyName(u"") == "");
+  CHECK(TidyName(u"\n") == "");
+  CHECK(TidyName(u"-\n") == "");
+  CHECK(TidyName(u"   \n") == "");
+  // The display font has no accented letters: better the name kept here than
+  // one with holes in it.
+  CHECK(TidyName(u"pistolet \u00e0 silencieux\n") == "");
+  CHECK(TidyName(u"\u30d4\u30b9\u30c8\u30eb\n") == "");
+}
+
+TEST_CASE("wheel: a very long name from the game is cut at a word", "[wheel]") {
+  using ge::wheel::TidyName;
+  const std::string cut = TidyName(u"a very long name for a thing nobody carries\n");
+  CHECK(cut == "A VERY LONG NAME FOR A");
+  CHECK(cut.size() <= static_cast<size_t>(ge::wheel::kLongestName));
+  // One endless word is cut where the room ends.
+  CHECK(TidyName(u"abcdefghijklmnopqrstuvwxyz0123456789\n") == "ABCDEFGHIJKLMNOPQRSTUVWX");
+  // A name that just fits is left whole.
+  CHECK(TidyName(u"abcdefghijkl mnopqrstuvw\n") == "ABCDEFGHIJKL MNOPQRSTUVW");
 }

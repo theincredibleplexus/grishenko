@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -121,6 +122,48 @@ constexpr std::pair<std::string_view, std::string_view> SplitName(std::string_vi
     return {name, {}};
   }
   return {name.substr(0, best), name.substr(best + 1)};
+}
+
+// The most characters a name on the wheel has.
+inline constexpr int kLongestName = 24;
+
+// The game's own text for an item, made fit for the wheel: its first line, in
+// capitals, with only the letters, figures and spaces the display font has.
+// Empty if there is nothing to show or if it has a character the font lacks
+// (an accented letter, another alphabet), so that the caller can fall back on
+// a name of its own instead of showing one with holes in it.
+inline std::string TidyName(std::u16string_view raw) {
+  std::string name;
+  bool gap = false;
+  for (const char16_t c : raw) {
+    if (c == u'\0' || c == u'\n' || c == u'\r') {
+      break;
+    }
+    if (c > 0x7E) {
+      return {};
+    }
+    char shown = 0;
+    if (c >= u'a' && c <= u'z') {
+      shown = static_cast<char>(c - u'a' + 'A');
+    } else if ((c >= u'A' && c <= u'Z') || (c >= u'0' && c <= u'9')) {
+      shown = static_cast<char>(c);
+    } else if (c == u'\'') {
+      continue;  // BOND'S reads better as BONDS than as BOND S
+    } else {
+      gap = true;  // a space, a bracket, a dash
+      continue;
+    }
+    if (gap && !name.empty()) {
+      name += ' ';
+    }
+    gap = false;
+    name += shown;
+  }
+  if (name.size() > static_cast<size_t>(kLongestName)) {
+    const size_t word_end = name.rfind(' ', kLongestName);
+    name.resize(word_end == std::string::npos ? kLongestName : word_end);
+  }
+  return name;
 }
 
 // Which of count places a direction points at. Place 0 is at the top and they

@@ -11,7 +11,6 @@
 
 #include <imgui.h>
 
-#include "ge_weapon_names.h"
 #include "ge_wheel.h"
 #include "menu/ge_menu_assets.h"
 #include "menu/ge_menu_metrics.h"
@@ -116,8 +115,6 @@ void Lines(const Dial& d, ImFont* font, float size, ImVec2 mid, ImU32 colour,
   }
 }
 
-std::string NameOf(int id) { return WeaponLabel(id); }
-
 // The size every name on the ring is set at, so that the longest fits its
 // place; 0 if that would be too small to read, and the ring then goes without.
 float RingNameSize(const wheel::View& view, float u) {
@@ -129,7 +126,7 @@ float RingNameSize(const wheel::View& view, float u) {
   room = std::min(room, 0.86f * 2 * mid * std::sin(half));
   float share = 1;
   for (int i = 0; i < n; ++i) {
-    const std::string name = NameOf(view.places.ids[i]);
+    const std::string name = view.names[i];
     const auto [first, second] = wheel::SplitName(name);
     ImFont* font = FontFor(name, false);
     const float w = std::max(Width(font, kNameSize * u, first), Width(font, kNameSize * u, second));
@@ -180,7 +177,7 @@ void DrawRing(const Dial& d, const wheel::View& view) {
                  pointed ? std::max(2.0f, 3 * u) : edge);
 
       if (name_size > 0) {
-        const std::string name = NameOf(view.places.ids[i]);
+        const std::string name = view.names[i];
         const auto [first, second] = wheel::SplitName(name);
         const float radius = (mid + (pointed ? kStandOut * 0.5f : 0) + 4) * u;
         Lines(d, FontFor(name, false), name_size, At(d, centre, radius), kInk, first, second,
@@ -220,7 +217,7 @@ void DrawSeal(const Dial& d, const wheel::View& view, const Fonts& fonts) {
   if (shown < 0 || shown >= view.places.count) {
     return;
   }
-  const std::string name = NameOf(view.places.ids[shown]);
+  const std::string name = view.names[shown];
   const auto [first, second] = wheel::SplitName(name);
   ImFont* font = FontFor(name, true);
   float size = kSealName * u;

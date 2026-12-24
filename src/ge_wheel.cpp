@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -36,8 +37,26 @@ View g_view;
 bool g_busy = false;  // a press is being followed, or the wheel is open
 std::function<void()> g_on_change;
 
-std::string NameOf(const Places& places, int place) {
-  return place >= 0 && place < places.count ? WeaponLabel(places.ids[place]) : "nothing known";
+// The names of what is carried, as the wheel opens: the game's own where it
+// has one that can be shown (so a gadget is called what this mission calls
+// it), else the one kept here.
+void NameThePlaces(const Game& game, View& view) {
+  for (int i = 0; i < view.places.count; ++i) {
+    const int id = view.places.ids[i];
+    std::string name;
+    if (game.name_of != nullptr) {
+      name = TidyName(game.name_of(game.context, id));
+    }
+    if (name.empty()) {
+      name = WeaponLabel(id);
+    }
+    std::strncpy(view.names[i], name.c_str(), kLongestName);
+    view.names[i][kLongestName] = '\0';
+  }
+}
+
+const char* NameOf(const View& view, int place) {
+  return place >= 0 && place < view.places.count ? view.names[place] : "nothing known";
 }
 
 }  // namespace
@@ -49,7 +68,7 @@ uint32_t NowMs() {
                                    .count());
 }
 
-Out OnPad(const Pad& pad, bool (*in_play)(void* context), void* context) {
+Out OnPad(const Pad& pad, const Game& game) {
   In in;
   in.now_ms = NowMs();
   in.button = pad.button;
@@ -76,7 +95,7 @@ Out OnPad(const Pad& pad, bool (*in_play)(void* context), void* context) {
     in.in_hand = snap.valid ? g_places.Find(snap.equipped_id) : -1;
     // Two weapons at least: with one there is nothing to choose.
     in.can_open = REXCVAR_GET(ge_weapon_wheel) && snap.valid && g_places.count >= 2 &&
-                  in_play != nullptr && in_play(context);
+                  game.in_play != nullptr && game.in_play(game.context);
   }
 
   const Out out = g_wheel.Step(in);
@@ -85,7 +104,7 @@ Out OnPad(const Pad& pad, bool (*in_play)(void* context), void* context) {
   if (out.chosen >= 0 && out.chosen < g_places.count) {
     const int id = g_places.ids[out.chosen];
     gamestate::RequestEquipWeapon(id);
-    REXKRNL_INFO("GEWHEEL chose {} (weapon {}, place {} of {})", WeaponLabel(id), id,
+    REXKRNL_INFO("GEWHEEL chose {} (weapon {}, place {} of {})", NameOf(g_view, out.chosen), id,
                  out.chosen + 1, g_places.count);
   }
 
@@ -98,6 +117,7 @@ Out OnPad(const Pad& pad, bool (*in_play)(void* context), void* context) {
     g_view.seen_ms = in.now_ms;
     if (out.open && !was_open) {
       g_view.opened_ms = in.now_ms;
+      NameThePlaces(game, g_view);
     }
   }
   if (out.open == was_open) {
@@ -105,11 +125,16 @@ Out OnPad(const Pad& pad, bool (*in_play)(void* context), void* context) {
   }
   const std::function<void()> on_change = g_on_change;
   const int count = g_places.count;
-  const std::string in_hand = NameOf(g_places, in.in_hand);
+  const std::string in_hand = NameOf(g_view, in.in_hand);
+  std::string all;
+  for (int i = 0; out.open && i < count; ++i) {
+    all += i == 0 ? "" : ", ";
+    all += g_view.names[i];
+  }
   lock.unlock();
 
   if (out.open) {
-    REXKRNL_INFO("GEWHEEL opened: {} to choose from, {} in hand", count, in_hand);
+    REXKRNL_INFO("GEWHEEL opened: {} to choose from ({}), {} in hand", count, all, in_hand);
   } else {
     REXKRNL_INFO("GEWHEEL closed");
   }
