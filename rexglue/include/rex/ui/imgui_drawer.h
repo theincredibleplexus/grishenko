@@ -21,6 +21,7 @@
 
 #include <rex/ui/immediate_drawer.h>
 #include <rex/ui/presenter.h>
+#include <rex/ui/touch_tap_latch.h>
 #include <rex/ui/window.h>
 #include <rex/ui/window_listener.h>
 
@@ -116,6 +117,9 @@ class ImGuiDrawer : public WindowInputListener, public UIDrawer {
   // reset (for instance, after releasing a touch), so it's not hovering over
   // anything.
   bool reset_mouse_position_after_next_frame_ = false;
+  // Holds a touch down until one frame has been drawn with it, so a tap that
+  // starts and ends between two frames is not lost.
+  TouchTapLatch touch_tap_latch_;
 
   double frame_time_tick_frequency_;
   uint64_t last_frame_time_ticks_;

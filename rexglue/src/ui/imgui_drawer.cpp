@@ -192,6 +192,7 @@ void ImGuiDrawer::Initialize() {
 
   touch_pointer_id_ = TouchEvent::kPointerIDNone;
   reset_mouse_position_after_next_frame_ = false;
+  touch_tap_latch_.Reset();
 }
 
 std::optional<ImGuiKey> ImGuiDrawer::VirtualKeyToImGuiKey(VirtualKey vkey) {
@@ -404,6 +405,15 @@ void ImGuiDrawer::Draw(UIDrawContext& ui_draw_context) {
     io.MousePos = ImVec2(-FLT_MAX, -FLT_MAX);
   }
 
+  // A touch that came up before this frame was drawn has now been seen pressed
+  // for one frame: let it go. After the block above on purpose, so the frame
+  // that sees the release still has the position of the touch.
+  if (touch_tap_latch_.FrameDrawn()) {
+    io.MouseDown[0] = false;
+    touch_pointer_id_ = TouchEvent::kPointerIDNone;
+    reset_mouse_position_after_next_frame_ = true;
+  }
+
   // Detaching is deferred if the last dialog is removed during drawing, perform
   // it now if needed.
   DetachIfLastDialogRemoved();
@@ -554,6 +564,7 @@ void ImGuiDrawer::OnTouchEvent(TouchEvent& e) {
       }
     }
     touch_pointer_id_ = pointer_id;
+    touch_tap_latch_.Down();
   } else {
     if (pointer_id != touch_pointer_id_) {
       return;
@@ -561,6 +572,11 @@ void ImGuiDrawer::OnTouchEvent(TouchEvent& e) {
   }
   UpdateMousePosition(e.x(), e.y());
   if (action == TouchEvent::Action::kUp || action == TouchEvent::Action::kCancel) {
+    if (!touch_tap_latch_.Up()) {
+      // Down and up again before a frame was drawn: stay pressed until one has
+      // seen it (released after the next frame, in Draw).
+      return;
+    }
     io.MouseDown[0] = false;
     touch_pointer_id_ = TouchEvent::kPointerIDNone;
     // Make sure that after a touch, the ImGui mouse isn't hovering over
@@ -582,6 +598,7 @@ void ImGuiDrawer::ClearInput() {
   io.ClearInputKeys();
   touch_pointer_id_ = TouchEvent::kPointerIDNone;
   reset_mouse_position_after_next_frame_ = false;
+  touch_tap_latch_.Reset();
 }
 
 void ImGuiDrawer::OnKey(KeyEvent& e, bool is_down) {
@@ -619,6 +636,7 @@ void ImGuiDrawer::UpdateMousePosition(float x, float y) {
 void ImGuiDrawer::SwitchToPhysicalMouseAndUpdateMousePosition(const MouseEvent& e) {
   if (touch_pointer_id_ != TouchEvent::kPointerIDNone) {
     touch_pointer_id_ = TouchEvent::kPointerIDNone;
+    touch_tap_latch_.Reset();
     auto& io = GetIO();
     std::memset(io.MouseDown, 0, sizeof(io.MouseDown));
     // Nothing needs to be done regarding CaptureMouse and ReleaseMouse - all
