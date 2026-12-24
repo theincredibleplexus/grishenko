@@ -35,7 +35,7 @@ final class LogBundle {
     /** Same threshold the boot watchdog uses for "the game is really running". */
     private static final int RENDER_THRESHOLD = 65;
     private static final String MARKER = "rendered#";
-    private static final String PREFIX = "goldeneyes-";
+    private static final String PREFIX = "grishenko-";
     /** The runtime keeps up to this many rotated parts (ge.1.log ... ge.N.log). */
     private static final int MAX_ROTATED = 20;
 

@@ -48,7 +48,7 @@ string(TIMESTAMP built_at "%Y-%m-%d %H:%M UTC" UTC)
 
 set(content "// Generated at build time by cmake/ge_buildinfo.cmake. Do not edit.
 #pragma once
-#define GE_APP_NAME \"Goldeneyes\"
+#define GE_APP_NAME \"Grishenko\"
 #define GE_APP_VERSION \"${version_name} (${version_code})\"
 #define GE_BUILD_ID \"${game_id}/${sdk_id} ${built_at}\"
 ")

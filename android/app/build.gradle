@@ -29,7 +29,7 @@ android {
         applicationId 'com.sunjaycy.goldeneye'
         minSdk 29          // Vulkan-capable baseline (matches ANDROID_PLATFORM)
         targetSdk 34
-        // Goldeneyes. Read by cmake/ge_buildinfo.cmake too (log header).
+        // Grishenko. Read by cmake/ge_buildinfo.cmake too (log header).
         versionCode 100
         versionName '1.0-test1'
 

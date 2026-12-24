@@ -37,7 +37,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="Goldeneyes"
+        android:label="GoldenEye 007"
         android:hasFragileUserData="true"
         android:extractNativeLibs="${extractNativeLibs}"
         android:resizeableActivity="false"

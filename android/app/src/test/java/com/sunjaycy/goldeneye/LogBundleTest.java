@@ -32,7 +32,7 @@ public class LogBundleTest {
     @Before
     public void setUp() throws Exception {
         files = tmp.newFolder("files");
-        out = new File(tmp.getRoot(), "Download/Goldeneyes/logs");
+        out = new File(tmp.getRoot(), "Download/Grishenko/logs");
         fallback = new File(files, "logs");
     }
 
@@ -147,11 +147,11 @@ public class LogBundleTest {
     public void bundleNameCarriesKind() throws Exception {
         write(new File(files, "ge.prev.log"), "x GEGPU rendered#65 y\n");
         File played = LogBundle.write(files, out, fallback, "20261224-101500");
-        assertEquals("goldeneyes-20261224-101500-played.zip", played.getName());
+        assertEquals("grishenko-20261224-101500-played.zip", played.getName());
 
         write(new File(files, "ge.prev.log"), "stalled before the first frame\n");
         File noboot = LogBundle.write(files, out, fallback, "20261224-101600");
-        assertEquals("goldeneyes-20261224-101600-noboot.zip", noboot.getName());
+        assertEquals("grishenko-20261224-101600-noboot.zip", noboot.getName());
     }
 
     @Test
@@ -174,18 +174,18 @@ public class LogBundleTest {
     @Test
     public void pruneKeepsFivePerKind() throws Exception {
         for (int day = 11; day <= 17; day++) {
-            write(new File(out, "goldeneyes-202612" + day + "-090000-played.zip"), "p");
-            write(new File(out, "goldeneyes-202612" + day + "-090000-noboot.zip"), "n");
+            write(new File(out, "grishenko-202612" + day + "-090000-played.zip"), "p");
+            write(new File(out, "grishenko-202612" + day + "-090000-noboot.zip"), "n");
         }
         write(new File(out, "notes.txt"), "not ours");
-        write(new File(out, "goldeneyes-20261218-090000-played.zip.tmp"), "half-written");
+        write(new File(out, "grishenko-20261218-090000-played.zip.tmp"), "half-written");
         LogBundle.prune(out);
 
         Set<String> left = new TreeSet<>(Arrays.asList(out.list()));
         Set<String> expected = new TreeSet<>();
         for (int day = 13; day <= 17; day++) {
-            expected.add("goldeneyes-202612" + day + "-090000-played.zip");
-            expected.add("goldeneyes-202612" + day + "-090000-noboot.zip");
+            expected.add("grishenko-202612" + day + "-090000-played.zip");
+            expected.add("grishenko-202612" + day + "-090000-noboot.zip");
         }
         expected.add("notes.txt");
         assertEquals(expected, left);

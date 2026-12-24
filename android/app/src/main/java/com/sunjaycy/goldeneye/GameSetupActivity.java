@@ -333,9 +333,9 @@ public class GameSetupActivity extends Activity {
         int pad = dp(24);
         col.setPadding(pad, pad, pad, pad);
 
-        col.addView(text("Goldeneyes", 22, Color.WHITE, true));
+        col.addView(text("GoldenEye 007", 22, Color.WHITE, true));
         col.addView(spacer(dp(12)));
-        col.addView(text("Goldeneyes didn't start the last " + failed + " times.", 16,
+        col.addView(text("The game didn't start the last " + failed + " times.", 16,
                          Color.WHITE, false));
         col.addView(spacer(dp(8)));
         col.addView(text(
@@ -382,7 +382,7 @@ public class GameSetupActivity extends Activity {
         int pad = dp(24);
         col.setPadding(pad, pad, pad, pad);
 
-        col.addView(text("Goldeneyes", 22, Color.WHITE, true));
+        col.addView(text("GoldenEye 007", 22, Color.WHITE, true));
         col.addView(spacer(dp(12)));
         col.addView(text(
             "No game files found.\n\n"

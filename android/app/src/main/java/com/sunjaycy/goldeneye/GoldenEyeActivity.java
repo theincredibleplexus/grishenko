@@ -240,7 +240,7 @@ public class GoldenEyeActivity extends NativeActivity {
 
     /**
      * Zip the previous session's logs in the background. Shared storage first
-     * (Download/Goldeneyes/logs: reachable from a file manager or over USB),
+     * (Download/Grishenko/logs: reachable from a file manager or over USB),
      * the app's own folder if that cannot be written.
      */
     private void startLogBundle(final File filesDir) {
@@ -248,7 +248,7 @@ public class GoldenEyeActivity extends NativeActivity {
             try {
                 File preferred = new File(
                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                    "Goldeneyes/logs");
+                    "Grishenko/logs");
                 File fallback = new File(filesDir, "logs");
                 // Named after when that session's log was last written.
                 long ended = new File(filesDir, "ge.prev.log").lastModified();
