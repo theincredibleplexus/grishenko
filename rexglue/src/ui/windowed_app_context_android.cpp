@@ -234,6 +234,11 @@ int32_t AndroidWindowedAppContext::HandleInputEvent(AInputEvent* event) {
   if (window_->OnAndroidTouchEvent(event)) {
     return 1;
   }
+  // The system Back key or gesture, handed on as Escape. Unhandled, Android
+  // would close the screen and end the game.
+  if (window_->OnAndroidBackKey(event)) {
+    return 1;
+  }
   // Otherwise the Android input driver (registered as the window's input sink),
   // which maps gamepad key/motion events into the Xbox 360 controller state.
   if (AndroidInputSink* sink = window_->android_input_sink()) {

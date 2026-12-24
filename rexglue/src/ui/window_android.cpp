@@ -20,6 +20,7 @@
 #include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/platform.h>
+#include <rex/ui/android_back.h>
 #include <rex/ui/surface_android.h>
 #include <rex/ui/windowed_app_context_android.h>
 
@@ -179,6 +180,39 @@ bool AndroidWindow::OnAndroidTouchEvent(AInputEvent* event) {
     default:
       return false;
   }
+}
+
+static_assert(kAndroidEventTypeKey == AINPUT_EVENT_TYPE_KEY);
+static_assert(kAndroidKeyCodeBack == AKEYCODE_BACK);
+static_assert((AINPUT_SOURCE_GAMEPAD & kAndroidSourceGamepadBit) != 0);
+static_assert((AINPUT_SOURCE_DPAD & kAndroidSourceDpadBit) != 0);
+static_assert(kAndroidSourceClassJoystick == AINPUT_SOURCE_CLASS_JOYSTICK);
+
+bool AndroidWindow::OnAndroidBackKey(AInputEvent* event) {
+  if (!event || AInputEvent_getType(event) != AINPUT_EVENT_TYPE_KEY) {
+    return false;
+  }
+  if (!IsSystemBackKey(AINPUT_EVENT_TYPE_KEY, AKeyEvent_getKeyCode(event),
+                       AInputEvent_getSource(event))) {
+    return false;
+  }
+  // The press is taken on the way down as well, so Android never acts on it.
+  // It counts when it is released, and not if the system cancelled it (a
+  // swipe that was abandoned half way).
+  if (AKeyEvent_getAction(event) != AKEY_EVENT_ACTION_UP ||
+      (AKeyEvent_getFlags(event) & AKEY_EVENT_FLAG_CANCELED)) {
+    return true;
+  }
+  REXLOG_INFO("GEINPUT system Back -> Escape");
+  WindowDestructionReceiver receiver(this);
+  KeyEvent down(this, VirtualKey::kEscape, 1, false, false, false, false, false);
+  OnKeyDown(down, receiver);
+  if (receiver.IsWindowDestroyed()) {
+    return true;
+  }
+  KeyEvent up(this, VirtualKey::kEscape, 1, true, false, false, false, false);
+  OnKeyUp(up, receiver);
+  return true;
 }
 
 bool AndroidWindow::OpenImpl() {

@@ -70,6 +70,14 @@ class AndroidWindow final : public Window {
   // Returns true if the event was a touchscreen event and was dispatched.
   bool OnAndroidTouchEvent(AInputEvent* event);
 
+  // The system Back key or gesture, delivered to the window's input listeners
+  // as the Escape key. If nothing takes Back, Android closes the screen and
+  // the game with it; as Escape it reaches whatever the app bound to Escape.
+  // Returns true for every part of a system Back press (so the caller reports
+  // it handled); a controller's own Back button returns false. Call only on
+  // the UI (loop) thread.
+  bool OnAndroidBackKey(AInputEvent* event);
+
   // Drive a paint/present from the Android UI loop. There is no OS repaint
   // callback (unlike GTK's draw signal), so the app-glue loop pumps this when a
   // paint has been requested; without it the presenter's PaintAndPresent is
