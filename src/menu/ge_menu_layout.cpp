@@ -253,6 +253,9 @@ constexpr Row kAdjustRows[] = {
 
 constexpr Row kControlsRows[] = {
     SubPage("controls.pad_open", "BUTTON LAYOUT", "controls.pad", "Choose which button does what."),
+    Toggle("controls.wheel", "HOLD Y FOR WEAPON WHEEL", "ge_weapon_wheel",
+           "Hold the weapon button to see what you carry, point with the left stick and let go. "
+           "A quick press still gives the next weapon."),
     SubPage("controls.touch_open", "TOUCH CONTROLS", "controls.touch",
             "The buttons and sticks drawn on the screen.", kAndroid),
     Toggle("controls.mouselook", "MOUSE LOOK", "ge_mouselook_enable",

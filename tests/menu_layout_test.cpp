@@ -188,6 +188,11 @@ TEST_CASE("layout: a handheld gets its own rows", "[layout]") {
   CHECK_FALSE(HasAction(Desktop(), ActionId::kChangeFolder));
 }
 
+TEST_CASE("layout: the weapon wheel has its switch wherever a controller is used", "[layout]") {
+  CHECK(ReachableSettings(Handheld()).count("ge_weapon_wheel") == 1);
+  CHECK(ReachableSettings(Desktop()).count("ge_weapon_wheel") == 1);
+}
+
 TEST_CASE("layout: the second-screen row needs a second screen", "[layout]") {
   for (bool android : {false, true}) {
     Env e = android ? Handheld() : Desktop();

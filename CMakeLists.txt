@@ -39,6 +39,8 @@ set(GE_SOURCES
     src/ge_touchpad.cpp     # on-screen touch controls -> synthesized pad (all platforms)
     src/ge_input_map.cpp    # gamepad button remap (applied at the XInput boundary)
     src/ge_hold.cpp         # making the game stand still (menu open, app not in front)
+    src/ge_wheel.cpp        # the weapon wheel: hold the weapon button, point, let go
+    src/ge_wheel_view.cpp   # drawing it
     src/ge_asset_check.cpp  # startup required-file manifest check
 )
 

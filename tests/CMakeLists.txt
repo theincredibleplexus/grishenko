@@ -30,6 +30,7 @@ add_executable(ge_unit_tests
     menu_metrics_test.cpp
     menu_nav_test.cpp
     menu_pad_test.cpp
+    wheel_rules_test.cpp
     "${GE_SRC}/menu/ge_menu_image.cpp"
     "${GE_SRC}/menu/ge_menu_image_decode.cpp"
     "${GE_SRC}/menu/ge_menu_layout.cpp"

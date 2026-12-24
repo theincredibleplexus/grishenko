@@ -38,6 +38,8 @@
 #include "ge_input_map.h"
 #include "ge_replay.h"
 #include "ge_touchpad.h"
+#include "ge_wheel.h"
+#include "ge_wheel_view.h"
 #include "menu/ge_menu_assets.h"
 #include "menu/ge_menu_back.h"
 
@@ -306,6 +308,10 @@ class GeApp : public rex::ReXApp {
     });
     // Android: the app leaving the front and coming back.
     ge::shell::SetAwayHandler([this](bool away) { OnAppAway(away); });
+    // The weapon wheel opening or closing, on the game's thread: its drawing
+    // is put up and taken down on this one.
+    ge::wheel::SetChangeHandler(
+        [this] { app_context().CallInUIThreadDeferred([this] { UpdateWheel(); }); });
     ge::InitMouseLook();  // attach the cross-platform mouse/keyboard look listener
     drawer_ = drawer;
     UpdateOverlayRegistration();  // overlays exist only while their cvar is on
@@ -336,6 +342,8 @@ class GeApp : public rex::ReXApp {
     rex::ui::UnregisterBind("bind_pause_menu");
     rex::ui::UnregisterBind("bind_fps_reset");
     fps_overlay_.reset();
+    ge::wheel::SetChangeHandler(nullptr);
+    wheel_.reset();
     // Tear the secondary surface down on the UI thread before the drawer/graphics
     // go away.
     ge::DualScreen::Get().Shutdown();
@@ -512,6 +520,16 @@ class GeApp : public rex::ReXApp {
     if (!want_fps && fps_overlay_) fps_overlay_.reset();
   }
 
+  // Puts the weapon wheel's drawing up while the wheel is open and takes it
+  // down when it closes. Like the overlays above it exists only while there
+  // is something to draw, and only the UI loop between frames may change that.
+  void UpdateWheel() {
+    if (!drawer_) return;
+    const bool want = ge::wheel::GetView().open && !menu_;
+    if (want && !wheel_) wheel_ = std::make_unique<ge::WheelDialog>(drawer_);
+    if (!want && wheel_) wheel_.reset();
+  }
+
   // The controller's menu button: open the menu, or close it outright.
   void TogglePauseMenu() {
     // Logged because on a handheld this button may be the only way in, and a
@@ -621,6 +639,7 @@ class GeApp : public rex::ReXApp {
         LeaveGame("restart to apply");
       });
     };
+    ge::wheel::Close();  // the weapon wheel, if it is up, gives way to the menu
     ge::SetMouselookSuppressed(true);  // freeze mouse-look + free the cursor while the menu is up
     // The menu is driven with the same controller the game is reading, so the
     // game must stop seeing it -- otherwise navigating the menu also plays.
@@ -694,5 +713,6 @@ class GeApp : public rex::ReXApp {
   rex::ui::ImGuiDrawer* drawer_ = nullptr;          // set once in OnCreateDialogs
   std::unique_ptr<ge::PostFxOverlay> postfx_;       // filter layer (alive only while enabled)
   std::unique_ptr<ge::FpsOverlay> fps_overlay_;     // guest-FPS readout (alive only while enabled)
+  std::unique_ptr<ge::WheelDialog> wheel_;          // the weapon wheel (alive only while it is open)
   static inline bool ge_perf_csv_on_ = false;       // perf-CSV capture running?
 };

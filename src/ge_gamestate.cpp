@@ -49,6 +49,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 // Fault-safe guest reads for the live per-frame path (Linux + Android). Reading
 // a stray guest pointer via a raw deref can land on a GPU write-watch guard page
@@ -593,7 +594,7 @@ void dispatch(uint8_t* base, const char* line) {
     regions(base, out);
   } else if (nf >= 1 && std::strcmp(verb, "snap") == 0) {
     WeaponSnapshot ss = GetWeaponSnapshot();
-    int32_t ammo = (ss.equipped_id >= 0 && ss.equipped_id < kMaxWeaponSlots)
+    int32_t ammo = (ss.equipped_id >= 0 && ss.equipped_id < kMaxWeaponId)
                        ? (int32_t)ss.ammo[ss.equipped_id] : -1;
     emit(out, "snap: valid=%d equipped_id=%d held_count=%d ammo[eq]=%d frame=%u",
          ss.valid, ss.equipped_id, ss.held_count, ammo, ss.frame);
@@ -649,7 +650,7 @@ void diag_snapshot(uint32_t frame, int ok_mask, uint32_t id_u, uint32_t id2_u,
       "id={:#x} id2={:#x} clip={} defp={:#x} | gate: agree={} slot={} clip_ok={} "
       "def_ok={} => in_game={} held={}",
       frame, bridge_memfd(), bridge_last_errno(), ok_mask, id_u, id2_u, clip, defp,
-      id_u == id2_u, (int32_t)id_u >= 0 && (int32_t)id_u < kMaxWeaponSlots,
+      id_u == id2_u, (int32_t)id_u >= 0 && (int32_t)id_u < kMaxWeaponId,
       clip <= 4000u, defp >= 0x82000000u && defp < 0x84000000u, in_game, held);
 }
 
@@ -681,7 +682,7 @@ WeaponSnapshot read_snapshot(uint8_t* base, uint32_t frame) {
 
     // In-game gate: the two equipped-id copies agree, the id is a real slot, the
     // clip is sane, and the per-weapon def pointer points into the guest module.
-    const bool in_game = (id == id2) && id >= 0 && id < kMaxWeaponSlots &&
+    const bool in_game = (id == id2) && id >= 0 && id < kMaxWeaponId &&
                          clip <= 4000u &&
                          (defp >= 0x82000000u && defp < 0x84000000u);
     if (in_game) {
@@ -691,16 +692,33 @@ WeaponSnapshot read_snapshot(uint8_t* base, uint32_t frame) {
       // every held weapon id. safe_ld32 makes following the pointers fault-proof:
       // an unreadable/stale node just stops the walk (we fall back to equipped-only
       // below), so a corrupt list can never lock the game.
-      uint32_t head = 0, node = 0, mask = 0;
+      uint32_t head = 0, node = 0;
+      // With the diagnostic on: every node of the list as it stands (its kind
+      // and the two words after it), so that what the player carries beyond
+      // the weapons known here can be read off a log.
+      const bool list_diag = REXCVAR_GET(ge_gamestate_diag) && frame % 120u == 1u;
+      std::string list_text;
       if (safe_ld32(base, kWeaponListHeadPtr, &head)) {
         node = head;
         for (int guard = 0; guard < kMaxWeaponSlots; ++guard) {
           uint32_t wid_u;
           if (!safe_ld32(base, node + kNodeIdOff, &wid_u)) break;
-          int32_t wid = static_cast<int32_t>(wid_u);
-          if (wid >= 0 && wid < kMaxWeaponSlots && !(mask & (1u << wid))) {
-            mask |= (1u << wid);
-            if (s.held_count < kMaxWeaponSlots) s.held_ids[s.held_count++] = static_cast<uint8_t>(wid);
+          if (list_diag) {
+            uint32_t kind = 0, second = 0;
+            safe_ld32(base, node, &kind);
+            safe_ld32(base, node + 8u, &second);
+            char item[48];
+            std::snprintf(item, sizeof(item), " [%d: %#x %#x]", (int32_t)kind, wid_u, second);
+            list_text += item;
+          }
+          // Only a weapon node's first word is a weapon id. A prop node (kind
+          // 2: keys and the like) holds a pointer there, and a pair of weapons
+          // (kind 3) is carried as its two single weapons as well.
+          uint32_t kind = 0;
+          const int32_t wid = static_cast<int32_t>(wid_u);
+          if (safe_ld32(base, node, &kind) && kind == 1u && wid >= 0 && wid < kMaxWeaponId &&
+              !s.Holds(wid) && s.held_count < kMaxWeaponSlots) {
+            s.held_ids[s.held_count++] = static_cast<uint8_t>(wid);
           }
           uint32_t next;
           if (!safe_ld32(base, node + kNodeNextOff, &next) || next == head || next < 0x00010000u) break;
@@ -710,16 +728,17 @@ WeaponSnapshot read_snapshot(uint8_t* base, uint32_t frame) {
 
       // Make sure the equipped weapon is present even if the walk came up empty
       // (e.g. head pointer not yet valid this frame).
-      if (!(mask & (1u << id))) {
-        mask |= (1u << id);
-        if (s.held_count < kMaxWeaponSlots) s.held_ids[s.held_count++] = static_cast<uint8_t>(id);
+      if (!s.Holds(id) && s.held_count < kMaxWeaponSlots) {
+        s.held_ids[s.held_count++] = static_cast<uint8_t>(id);
       }
-      s.held_mask = mask;
 
       // Ammo: only the equipped weapon's clip is known so far (the per-weapon
       // reserve pool is not mapped yet), so other slots stay 0.
       s.ammo[id] = static_cast<uint16_t>(clip);
       s.valid = (s.held_count > 0);
+      if (list_diag) {
+        REXKRNL_INFO("GEGAMESTATE carried list (kind: first second):{}", list_text);
+      }
     }
     diag_snapshot(frame, ok_mask, id_u, id2_u, clip, defp, in_game, s.held_count);
     return s;
@@ -754,7 +773,7 @@ WeaponSnapshot read_snapshot(uint8_t* base, uint32_t frame) {
       if (s.held_count < kMaxWeaponSlots) s.held_ids[s.held_count++] = (uint8_t)i;
     }
   }
-  s.held_mask = mask;
+  (void)mask;
 
   // A real in-game player will have at least the equipped slot make sense. Treat
   // an out-of-range equipped id as "not in play" so we never publish garbage.
@@ -780,7 +799,7 @@ WeaponSnapshot GetWeaponSnapshot() {
 }
 
 void RequestEquipWeapon(int32_t weapon_id) {
-  if (weapon_id < 0 || weapon_id >= kMaxWeaponSlots) return;
+  if (weapon_id < 0 || weapon_id >= kMaxWeaponId) return;
   g_pending_equip.store(kReqFlag | (uint32_t)weapon_id, std::memory_order_release);
 }
 

@@ -137,7 +137,7 @@ void WeaponMenuDialog::OnDraw(ImGuiIO& io) {
   for (int i = 0; i < snap.held_count; ++i) {
     const int id = snap.held_ids[i];
     const bool equipped = (id == snap.equipped_id);
-    const unsigned ammo = (id >= 0 && id < gamestate::kMaxWeaponSlots) ? snap.ammo[id] : 0;
+    const unsigned ammo = (id >= 0 && id < gamestate::kMaxWeaponId) ? snap.ammo[id] : 0;
 
     if (drawn % cols != 0) {
       ImGui::SameLine();

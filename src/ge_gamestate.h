@@ -35,11 +35,14 @@
 
 namespace ge::gamestate {
 
-// Upper bound on weapon slots we track in a snapshot. GoldenEye's full weapon
-// enum is larger than what a player carries at once; this bounds the per-slot
-// arrays / bitmask. Sized generously so a held-weapon id can index ammo[] and
-// be addressed by the held bitmask without overflow.
+// Upper bound on how many different things a snapshot lists as carried
+// (entries in held_ids). More than a player ever carries at once.
 inline constexpr int kMaxWeaponSlots = 32;
+
+// Weapon ids are below this. The game numbers everything that can be held in
+// the hand in one series: weapons up to 31, then gadgets and objects (the
+// covert modem is 47) up to 88. Bounds ammo[], which is indexed by id.
+inline constexpr int kMaxWeaponId = 96;
 
 // Sentinel for "no weapon" / "unknown equipped weapon".
 inline constexpr int32_t kNoWeapon = -1;
@@ -62,19 +65,25 @@ struct WeaponSnapshot {
   // as held_ids[] / the argument to RequestEquipWeapon().
   int32_t equipped_id = kNoWeapon;
 
-  // Carried-weapon set as a bitmask: bit i set => weapon/slot id i is held.
-  // Cheap to test from the UI ("is the player carrying X?").
-  uint32_t held_mask = 0;
-
-  // Dense list form of the same set: held_ids[0..held_count) are the ids the
-  // player is carrying, in slot order. held_count <= kMaxWeaponSlots.
+  // held_ids[0..held_count) are the ids the player is carrying, each once, in
+  // the game's own list order. held_count <= kMaxWeaponSlots.
   uint8_t held_count = 0;
   uint8_t held_ids[kMaxWeaponSlots] = {};
 
-  // Ammo indexed by weapon/slot id (NOT by position in held_ids). ammo[id] is
-  // only meaningful when (held_mask & (1u << id)) is set. Combined reserve count
-  // for that weapon (clip semantics are documented in ge_gamestate.cpp).
-  uint16_t ammo[kMaxWeaponSlots] = {};
+  // Ammo indexed by weapon id (NOT by position in held_ids). ammo[id] is only
+  // meaningful when Holds(id). Combined reserve count for that weapon (clip
+  // semantics are documented in ge_gamestate.cpp).
+  uint16_t ammo[kMaxWeaponId] = {};
+
+  // "Is the player carrying X?"
+  constexpr bool Holds(int32_t id) const {
+    for (int i = 0; i < held_count; ++i) {
+      if (held_ids[i] == id) {
+        return true;
+      }
+    }
+    return false;
+  }
 };
 
 // Returns the most recently published snapshot. Lock-free, wait-free for the

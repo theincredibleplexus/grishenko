@@ -20,6 +20,7 @@
 #include "ge_init.h"   // PPCRegister/PPCContext + generated function decls
 #include "ge_fps.h"    // ge::FpsOnFrame (guest-FPS benchmark recorder)
 #include "ge_gamestate.h"  // ge::gamestate::OnFrame (game-state bridge pump)
+#include "ge_wheel.h"      // ge::wheel::OnPad (weapon wheel on the weapon button)
 #include "ge_dualscreen.h"  // ge::DualScreen (second-screen weapon menu pacing)
 #include "ge_touchpad.h"    // ge::TouchPad (on-screen touch controls -> guest pad)
 #include "ge_hooks.h"  // ge::GeInLevel() declaration (defined below)
@@ -2094,7 +2095,66 @@ bool ge_direct_equip(PPCContext* ctx, uint8_t* base, int32_t weapon_id);
 // GE_NET_FLAG (byte @0x830CAEA0u, !=0 = network MP session) is declared near
 // the top of this file, above its first use.
 
+namespace {
+
+// For the weapon wheel: a mission is being played and the player has control.
+// Asked only while the weapon button is down or the wheel is busy, and only
+// once the weapon bridge has found a live player.
+bool ge_wheel_in_play(void* context) {
+  uint8_t* base = static_cast<uint8_t*>(context);
+  const uint32_t player = ge_find_active_player(base, ge_find_active_viewport_player(base));
+  if (!player) return false;
+  if (LD32(base, GE_PAUSE_FLAG) != 0u) return false;             // paused
+  if (LD32(base, player + GE_OFF_DISABLED) != 0u) return false;  // a cutscene has the controls
+  if (LD32(base, player + GE_OFF_WATCH) != 0u) return false;     // the watch is up or on its way
+  return true;
+}
+
+// The weapon wheel (ge_wheel.h), on the first controller as the game is about
+// to read it. It works on the game's own buttons, after everything that makes
+// them up -- the real controller as remapped, the touch controls and the
+// keyboard -- so the weapon button is whichever of those the player uses.
+//
+// cycle_press: the weapon-switch walker wants the game to see a press of that
+// same button on this reading. It is added after the wheel has had its say,
+// so the wheel never mistakes it for the player's.
+void ge_wheel_step(uint8_t* base, bool cycle_press) {
+  uint16_t buttons = LD16(base, GE_PAD0 + 0);
+  ge::wheel::Pad pad;
+  pad.button = (buttons & BTN_Y) != 0;
+  pad.stick_x = static_cast<int16_t>(LD16(base, GE_PAD0 + 4));
+  pad.stick_y = static_cast<int16_t>(LD16(base, GE_PAD0 + 6));
+  pad.dpad = static_cast<uint8_t>(
+      buttons & (BTN_DPAD_UP | BTN_DPAD_DOWN | BTN_DPAD_LEFT | BTN_DPAD_RIGHT));
+  const ge::wheel::Out out = ge::wheel::OnPad(pad, &ge_wheel_in_play, base);
+
+  uint16_t seen = static_cast<uint16_t>(buttons & ~BTN_Y);
+  if (out.button || cycle_press) seen |= BTN_Y;
+  if (out.take_dpad) {
+    seen = static_cast<uint16_t>(
+        seen & ~(BTN_DPAD_UP | BTN_DPAD_DOWN | BTN_DPAD_LEFT | BTN_DPAD_RIGHT));
+  }
+  if (seen != buttons) ST16(base, GE_PAD0 + 0, seen);
+  if (out.take_stick) {
+    ST16(base, GE_PAD0 + 4, 0);
+    ST16(base, GE_PAD0 + 6, 0);
+  }
+}
+
+void ge_inject_inputs(uint8_t* base, PPCContext* ctx, bool& cycle_press);
+
+}  // namespace
+
 void ge_inject_keyboard(PPCRegister& /*r11*/) {
+  PPCContext* ctx; uint8_t* base; getcb(ctx, base);
+  bool cycle_press = false;
+  ge_inject_inputs(base, ctx, cycle_press);
+  ge_wheel_step(base, cycle_press);
+}
+
+namespace {
+
+void ge_inject_inputs(uint8_t* base, PPCContext* ctx, bool& cycle_press) {
   // Attach the input listener from the controller-poll path too. InitMouseLook()
   // runs at OnCreateDialogs when Runtime::display_window() can still be null, so
   // without this the listener never attaches while in menus and keyboard/mouse
@@ -2102,7 +2162,6 @@ void ge_inject_keyboard(PPCRegister& /*r11*/) {
   // it attaches early. NB: the keyboard early-return moved BELOW the CE/mouse
   // block so data fixes + mouse-look still run when only the keyboard is off.
   ge_ensure_listener();
-  PPCContext* ctx; uint8_t* base; getcb(ctx, base);
 
   // Apply BeanTools community DATA bug-fixes once, before any level loads its
   // setup/fog/BG data. The data segment is live in guest RAM by the first input
@@ -2176,8 +2235,7 @@ void ge_inject_keyboard(PPCRegister& /*r11*/) {
         last_target = target;
       }
       const auto snap = ge::gamestate::GetWeaponSnapshot();
-      const bool held = target >= 0 && target < ge::gamestate::kMaxWeaponSlots &&
-                        (snap.held_mask & (1u << target)) != 0;
+      const bool held = snap.Holds(target);
       if (!snap.valid || !held || snap.equipped_id == target) {
         // Done, or guarded out (no live inventory / unheld id) -- drop the request.
         ge::gamestate::ClearEquipRequest();
@@ -2209,7 +2267,8 @@ void ge_inject_keyboard(PPCRegister& /*r11*/) {
         ++wait;  // Y-cycle: previous switch still in flight
       } else {
         // Y-cycle: first press, or the previous switch landed / timed out.
-        ST16(base, GE_PAD0 + 0, LD16(base, GE_PAD0 + 0) | BTN_Y);
+        // The press is handed to ge_wheel_step to add, not written here.
+        cycle_press = true;
         equipped_at_press = snap.equipped_id;
         pressed = true; ++steps; wait = 0;
       }
@@ -2308,6 +2367,8 @@ void ge_inject_keyboard(PPCRegister& /*r11*/) {
     }
   }
 }
+
+}  // namespace
 
 namespace {
 // Fault-safe guest read for the diag hook below. The recomp's guard/unmapped

@@ -112,7 +112,7 @@ jint NativeCarriedWeapons(JNIEnv* env, jobject /*thiz*/, jintArray ids,
       env->SetIntArrayRegion(ids, i, 1, &v);
     }
     if (ammo && i < cap_ammo) {
-      jint a = (wid >= 0 && wid < ge::gamestate::kMaxWeaponSlots)
+      jint a = (wid >= 0 && wid < ge::gamestate::kMaxWeaponId)
                    ? snap.ammo[wid]
                    : 0;
       env->SetIntArrayRegion(ammo, i, 1, &a);
