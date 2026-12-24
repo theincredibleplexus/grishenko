@@ -194,20 +194,36 @@ tasks.register('generateBranding') {
             }
         }
 
+        // A picture that cannot be read (cut short, or not a picture at all) is
+        // treated as not there: a warning names it, the build goes on, and that
+        // piece alone falls back.
+        def readPicture = { File file ->
+            if (!file.isFile()) {
+                return null
+            }
+            try {
+                def picture = ImageIO.read(file)
+                if (picture != null && picture.width > 0 && picture.height > 0) {
+                    return picture
+                }
+                logger.warn("Artwork: ${file} is not a picture this build can read; going on without it")
+            } catch (Exception e) {
+                logger.warn("Artwork: ${file} could not be read (${e.message}); going on without it")
+            }
+            return null
+        }
+
         delete(resOut, assetsOut)
 
         // The icon picture, cut to a centred square if it is not one.
         BufferedImage art = null
-        if (iconFile.isFile()) {
-            def read = ImageIO.read(iconFile)
-            if (read == null) {
-                throw new GradleException("${iconFile} is not a picture this build can read")
-            }
-            int side = Math.min(read.width, read.height)
-            art = read.getSubimage((read.width - side).intdiv(2), (read.height - side).intdiv(2),
-                                   side, side)
+        def iconPicture = readPicture(iconFile)
+        if (iconPicture != null) {
+            int side = Math.min(iconPicture.width, iconPicture.height)
+            art = iconPicture.getSubimage((iconPicture.width - side).intdiv(2),
+                                          (iconPicture.height - side).intdiv(2), side, side)
         } else {
-            logger.lifecycle("Artwork: no icon picture in ${brandingDir}; using the plain icon")
+            logger.lifecycle("Artwork: no icon picture to use in ${brandingDir}; using the plain icon")
         }
         densities.each { name, scale ->
             int legacy = (int) Math.round(48 * scale)
@@ -238,18 +254,15 @@ tasks.register('generateBranding') {
         } else {
             logger.lifecycle("Artwork: no display font in ${brandingDir}; the setup screens use the typewriter font")
         }
-        if (logoFile.isFile()) {
-            def logo = ImageIO.read(logoFile)
-            if (logo == null) {
-                throw new GradleException("${logoFile} is not a picture this build can read")
-            }
+        def logo = readPicture(logoFile)
+        if (logo != null) {
             if (logo.width > logoMaxWidth) {
                 int h = Math.max(1, (int) Math.round(logo.height * (double) logoMaxWidth / logo.width))
                 logo = scaled(logo, logoMaxWidth, h)
             }
             write(logo, new File(assetsOut, 'branding/logo.png'))
         } else {
-            logger.lifecycle("Artwork: no logo in ${brandingDir}; the setup screens show the title in text")
+            logger.lifecycle("Artwork: no logo to use in ${brandingDir}; the setup screens show the title in text")
         }
     }
 }

@@ -130,22 +130,23 @@ function(ge_embed symbol input)
 endfunction()
 ge_embed(type_regular "${CMAKE_CURRENT_SOURCE_DIR}/resources/fonts/CourierPrime-Regular.ttf")
 ge_embed(type_bold "${CMAKE_CURRENT_SOURCE_DIR}/resources/fonts/CourierPrime-Bold.ttf")
-set(GE_DISPLAY_FONT_FILE "${GE_BRANDING_DIR}/007 GoldenEye.ttf")
-set(GE_LOGO_FILE "${GE_BRANDING_DIR}/logo-goldeneye-007.png")
-if(EXISTS "${GE_DISPLAY_FONT_FILE}")
-    ge_embed(display_font "${GE_DISPLAY_FONT_FILE}")
-    target_compile_definitions(ge PRIVATE GE_HAVE_DISPLAY_FONT=1)
-    message(STATUS "Menu artwork: display font found")
-else()
-    message(STATUS "Menu artwork: no display font in ${GE_BRANDING_DIR}; the typewriter font is used")
-endif()
-if(EXISTS "${GE_LOGO_FILE}")
-    ge_embed(logo "${GE_LOGO_FILE}")
-    target_compile_definitions(ge PRIVATE GE_HAVE_LOGO=1)
-    message(STATUS "Menu artwork: logo found")
-else()
-    message(STATUS "Menu artwork: no logo in ${GE_BRANDING_DIR}; the menu shows its title in text")
-endif()
 add_custom_target(ge_embed_headers DEPENDS ${GE_EMBED_HEADERS})
 add_dependencies(ge ge_embed_headers)
+# The display font and the logo may be there or not, and may be added or taken
+# away between builds. So they are looked at on every build, not when the build
+# folder is set up: a piece that is missing (or empty) becomes an empty
+# stand-in and the game falls back for that piece alone; one that has not
+# changed costs a read of the file and compiles nothing again.
+function(ge_embed_optional symbol input)
+    set(header "${GE_EMBED_DIR}/ge_embed_${symbol}.h")
+    add_custom_target(ge_embed_${symbol}
+        COMMAND "${CMAKE_COMMAND}" "-DINPUT=${input}" "-DOUTPUT=${header}" "-DSYMBOL=${symbol}"
+                -DOPTIONAL=1 -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ge_embed.cmake"
+        BYPRODUCTS "${header}"
+        COMMENT "Menu artwork: ${symbol}"
+        VERBATIM)
+    add_dependencies(ge ge_embed_${symbol})
+endfunction()
+ge_embed_optional(display_font "${GE_BRANDING_DIR}/007 GoldenEye.ttf")
+ge_embed_optional(logo "${GE_BRANDING_DIR}/logo-goldeneye-007.png")
 target_include_directories(ge PRIVATE "${GE_EMBED_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty")

@@ -11,14 +11,12 @@
 #include "ge_menu_image.h"
 #include "ge_menu_model.h"
 
+// Made when the game is built (cmake/ge_embed.cmake). The display font and
+// the logo are the owner's artwork and may not be there: their size is then 0.
+#include "ge_embed_display_font.h"
+#include "ge_embed_logo.h"
 #include "ge_embed_type_bold.h"
 #include "ge_embed_type_regular.h"
-#if defined(GE_HAVE_DISPLAY_FONT)
-#include "ge_embed_display_font.h"
-#endif
-#if defined(GE_HAVE_LOGO)
-#include "ge_embed_logo.h"
-#endif
 
 namespace ge::menu {
 namespace {
@@ -58,11 +56,11 @@ void ConfigureFonts(ImFontAtlas* atlas, float u) {
   g_fonts.type_bold_large = AddFont(atlas, kGeEmbed_type_bold, kGeEmbed_type_bold_size, px(64));
   g_fonts.body = AddFont(atlas, kGeEmbed_type_regular, kGeEmbed_type_regular_size, px(32));
   g_fonts.small_print = AddFont(atlas, kGeEmbed_type_regular, kGeEmbed_type_regular_size, px(26));
-#if defined(GE_HAVE_DISPLAY_FONT)
-  g_fonts.title = AddFont(atlas, kGeEmbed_display_font, kGeEmbed_display_font_size, px(64));
-  g_fonts.label = AddFont(atlas, kGeEmbed_display_font, kGeEmbed_display_font_size, px(36));
-  g_fonts.display_font = g_fonts.title != nullptr && g_fonts.label != nullptr;
-#endif
+  if (kGeEmbed_display_font_size > 0) {
+    g_fonts.title = AddFont(atlas, kGeEmbed_display_font, kGeEmbed_display_font_size, px(64));
+    g_fonts.label = AddFont(atlas, kGeEmbed_display_font, kGeEmbed_display_font_size, px(36));
+    g_fonts.display_font = g_fonts.title != nullptr && g_fonts.label != nullptr;
+  }
   if (!g_fonts.display_font) {
     g_fonts.title = g_fonts.type_bold_large;
     g_fonts.label = g_fonts.type_bold;
@@ -87,7 +85,10 @@ void Logo::Ensure(rex::ui::ImmediateDrawer* drawer, float u) {
     return;
   }
   tried_ = true;
-#if defined(GE_HAVE_LOGO)
+  if (kGeEmbed_logo_size == 0) {
+    REXKRNL_INFO("GEMENU logo: unavailable (none was built in)");
+    return;
+  }
   const Image full = DecodeImage(kGeEmbed_logo, kGeEmbed_logo_size);
   if (full.empty()) {
     REXKRNL_WARN("GEMENU logo: unavailable (the picture built in could not be read)");
@@ -113,10 +114,6 @@ void Logo::Ensure(rex::ui::ImmediateDrawer* drawer, float u) {
   }
   aspect_ = static_cast<float>(mask.w) / static_cast<float>(mask.h);
   REXKRNL_INFO("GEMENU logo: {}x{} from {}x{}", mask.w, mask.h, full.w, full.h);
-#else
-  (void)u;
-  REXKRNL_INFO("GEMENU logo: unavailable (none was built in)");
-#endif
 }
 
 void Logo::Release() {
