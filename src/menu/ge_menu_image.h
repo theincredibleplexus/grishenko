@@ -1,5 +1,4 @@
-// Pictures for the menu: read one from a PNG file's bytes, shrink it, and turn
-// it into a mask that can be printed in any ink colour.
+// Pictures for the menu: read one from a PNG file's bytes and shrink it.
 //
 // Nothing here includes the engine. Unit-tested in tests/menu_image_test.cpp.
 
@@ -28,9 +27,5 @@ Image DecodeImage(const uint8_t* data, size_t size);
 // Shrinks to target_w pixels wide by averaging, keeping the shape. Never
 // enlarges: a picture already that narrow comes back as it is.
 Image BoxDownscale(const Image& src, int target_w);
-
-// White everywhere, with the source's opacity as coverage: draw it tinted and
-// the picture appears printed in that colour.
-Image MakeInkMask(const Image& src);
 
 }  // namespace ge::menu

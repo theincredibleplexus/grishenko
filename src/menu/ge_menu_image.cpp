@@ -88,17 +88,4 @@ Image BoxDownscale(const Image& src, int target_w) {
   return out;
 }
 
-Image MakeInkMask(const Image& src) {
-  if (src.empty()) {
-    return {};
-  }
-  Image out = src;
-  for (size_t i = 0; i + 3 < out.rgba.size(); i += 4) {
-    out.rgba[i] = 255;
-    out.rgba[i + 1] = 255;
-    out.rgba[i + 2] = 255;
-  }
-  return out;
-}
-
 }  // namespace ge::menu

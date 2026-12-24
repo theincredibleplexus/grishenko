@@ -319,3 +319,29 @@ TEST_CASE("layout: picture styles come from the game", "[layout]") {
   CHECK(options[1].label == "FILM");
   CHECK(options[1].set == std::vector<std::pair<std::string, std::string>>{{"@picture_style", "1"}});
 }
+
+TEST_CASE("layout: every note fits its box", "[layout]") {
+  // The note under the rows holds two lines of small print: about 160 characters.
+  for (const Page& page : DefaultLayout().pages) {
+    for (const Row& row : page.rows) {
+      INFO(row.id);
+      CHECK(std::string_view(row.note).size() <= 160);
+      CHECK(std::string_view(row.note).size() > 0);
+    }
+  }
+}
+
+TEST_CASE("layout: a row for a setting this build does not have is left out", "[layout]") {
+  Env env = Desktop();
+  REQUIRE(RowFor(env, "gpu") != nullptr);
+  REQUIRE(RowFor(env, "window_width") != nullptr);
+
+  env.missing_settings = {"gpu"};
+  CHECK(RowFor(env, "gpu") == nullptr);
+  CHECK(RowFor(env, "window_width") != nullptr);
+
+  // A choice that sets two settings needs both of them.
+  env.missing_settings = {"window_height"};
+  CHECK(RowFor(env, "window_width") == nullptr);
+  CHECK(RowFor(env, "gpu") != nullptr);
+}

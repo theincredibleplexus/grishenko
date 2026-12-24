@@ -30,6 +30,7 @@ set(GE_SOURCES
     src/menu/ge_menu_metrics.cpp  # where its parts sit on the screen (unit-tested)
     src/menu/ge_menu_nav.cpp      # moving around it and changing things (unit-tested)
     src/menu/ge_menu_pad.cpp      # the controller as menu inputs (unit-tested)
+    src/menu/ge_menu_view.cpp     # drawing it
     src/ge_postfx.cpp
     src/ge_username.cpp
     src/ge_ce_patches.cpp

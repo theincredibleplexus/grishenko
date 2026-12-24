@@ -86,12 +86,13 @@ class Menu {
   void SetSliderFraction(int row_index, double fraction);
   void ReleaseSlider();
   void PickOption(int option_index);  // a tap in the open list
-  void Scroll(int rows);              // positive is towards the end
+  void Scroll(int rows);              // positive is towards the end; scrolls the open list if there is one
   void CapturePad(std::string_view source);
   void CaptureKey(std::string_view key);
   void CommitText(std::string_view text);
   void Tick(double seconds);
 
+  const Layout& layout() const { return layout_; }
   int section() const { return section_; }
   int depth() const { return static_cast<int>(stack_.size()) - 1; }
   const Page& page() const { return *stack_.back().page; }
@@ -108,6 +109,8 @@ class Menu {
   bool restart_pending() const;  // anywhere in the menu
   bool close_requested() const { return close_requested_; }
   Device last_device() const { return last_device_; }
+  // For the device the menu was opened with, before it has given any input.
+  void NoteDevice(Device device) { last_device_ = device; }
 
  private:
   struct Place {

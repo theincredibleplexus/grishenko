@@ -6,7 +6,9 @@
 
 #include "ge_menu_model.h"
 
+#include <algorithm>
 #include <cctype>
+#include <string_view>
 
 namespace ge::menu {
 namespace {
@@ -412,6 +414,22 @@ bool Visible(const Row& row, const Env& env) {
   }
   if ((row.show & kSecondScreen) != 0 && !env.second_screen) {
     return false;
+  }
+  if (!env.missing_settings.empty()) {
+    const auto missing = [&env](const char* name) {
+      return name != nullptr && std::find(env.missing_settings.begin(), env.missing_settings.end(),
+                                          std::string_view(name)) != env.missing_settings.end();
+    };
+    if (missing(row.setting)) {
+      return false;
+    }
+    for (const Option& option : row.options) {
+      for (const Assign& assign : option.set) {
+        if (missing(assign.name)) {
+          return false;
+        }
+      }
+    }
   }
   return true;
 }

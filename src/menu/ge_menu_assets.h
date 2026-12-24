@@ -37,7 +37,7 @@ const Fonts& GetFonts();
 // it has every character of the text, otherwise the typewriter bold.
 ImFont* FontFor(std::string_view text, bool large);
 
-// The logo, as a mask that is drawn in the ink colour.
+// The logo, in its own colours, to be printed straight onto the folder.
 class Logo {
  public:
   // Reads, shrinks and uploads the logo the first time it is called with a

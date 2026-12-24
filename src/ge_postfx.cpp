@@ -9,6 +9,7 @@
 
 #include "ge_postfx.h"
 
+#include <cmath>
 #include <rex/cvar.h>
 
 #include <imgui.h>
@@ -97,6 +98,26 @@ void ApplyPostFxPreset(int index) {
 }
 
 void ResetPostFx() { ApplyPostFxPreset(0); }
+
+int CurrentPostFxPreset() {
+  if (!REXCVAR_GET(postfx_enabled)) return 0;
+  const auto same = [](double now, float preset) { return std::fabs(now - preset) < 0.005; };
+  for (int i = 1; i < kPresetCount; ++i) {
+    const Preset& p = kPresets[i];
+    if (p.enabled && same(REXCVAR_GET(postfx_brightness), p.brightness) &&
+        same(REXCVAR_GET(postfx_contrast), p.contrast) &&
+        same(REXCVAR_GET(postfx_saturation), p.saturation) &&
+        same(REXCVAR_GET(postfx_vibrance), p.vibrance) &&
+        same(REXCVAR_GET(postfx_temperature), p.temperature) &&
+        same(REXCVAR_GET(postfx_gamma), p.gamma) && same(REXCVAR_GET(postfx_tint_r), p.r) &&
+        same(REXCVAR_GET(postfx_tint_g), p.g) && same(REXCVAR_GET(postfx_tint_b), p.b) &&
+        same(REXCVAR_GET(postfx_tint), p.tint) && same(REXCVAR_GET(postfx_vignette), p.vignette) &&
+        same(REXCVAR_GET(postfx_scanlines), p.scanlines)) {
+      return i;
+    }
+  }
+  return -1;
+}
 
 PostFxOverlay::PostFxOverlay(rex::ui::ImGuiDrawer* drawer) : rex::ui::ImGuiDialog(drawer) {}
 PostFxOverlay::~PostFxOverlay() = default;

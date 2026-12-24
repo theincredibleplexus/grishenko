@@ -93,11 +93,13 @@ void Logo::Ensure(rex::ui::ImmediateDrawer* drawer, float u) {
     REXKRNL_WARN("GEMENU logo: unavailable (the picture built in could not be read)");
     return;
   }
-  if (!std::isfinite(u) || u < 1) {
+  if (!std::isfinite(u)) {
     u = 1;
   }
-  const int width = static_cast<int>(std::lround(400.0f * std::min(u, 2.5f)));
-  const Image mask = MakeInkMask(BoxDownscale(full, width));
+  // As wide as it is drawn (the logo's place in the menu is 380 units wide),
+  // so it is put on the screen pixel for pixel.
+  const int width = static_cast<int>(std::lround(380.0f * std::clamp(u, 0.5f, 2.5f)));
+  const Image mask = BoxDownscale(full, width);
   if (mask.empty()) {
     REXKRNL_WARN("GEMENU logo: unavailable (could not be resized)");
     return;

@@ -1,4 +1,4 @@
-// Reading a picture, shrinking it and turning it into ink.
+// Reading a picture and shrinking it.
 
 #include <cstdint>
 #include <vector>
@@ -111,17 +111,6 @@ TEST_CASE("image: shrinking keeps the shape and never enlarges", "[image]") {
   const Image thin = BoxDownscale(Solid(1000, 1, 1, 2, 3, 255), 10);  // never shrinks to no height
   CHECK(thin.w == 10);
   CHECK(thin.h == 1);
-}
-
-TEST_CASE("image: the ink mask keeps coverage and drops colour", "[image]") {
-  Image src = Solid(2, 1, 10, 20, 30, 200);
-  Put(src, 1, 0, 9, 9, 9, 0);
-  const Image mask = MakeInkMask(src);
-  REQUIRE(mask.w == 2);
-  REQUIRE(mask.h == 1);
-  CHECK(Pixel(mask, 0, 0) == std::vector<int>{255, 255, 255, 200});
-  CHECK(Pixel(mask, 1, 0) == std::vector<int>{255, 255, 255, 0});
-  CHECK(MakeInkMask(Image{}).empty());
 }
 
 TEST_CASE("image: a picture that cannot be read gives nothing, not a crash", "[image]") {

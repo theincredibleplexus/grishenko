@@ -104,6 +104,9 @@ struct Env {
   bool second_screen = false;
   std::vector<int> refresh_rates;           // Hz the screen offers, ascending; empty if unknown
   std::vector<std::string> picture_styles;  // ready-made looks; index 0 turns the adjustments off
+  // Settings this build of the game does not have. A row that needs one would
+  // do nothing, so it is left out.
+  std::vector<std::string> missing_settings;
 };
 
 // A choice with everything resolved, including choices that come from Env.

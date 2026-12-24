@@ -96,6 +96,10 @@ class DualScreen {
   // rex::ui::TouchEvent::Action (0=down,1=up,2=cancel,3=move).
   void OnSecondaryTouch(uint32_t pointer_id, int action, float x, float y);
 
+  // UI thread. True once a second display has been handed over and until it
+  // goes away.
+  bool HasSecondaryDisplay();
+
  private:
   DualScreen() = default;
 

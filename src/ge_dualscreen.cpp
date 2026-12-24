@@ -110,6 +110,12 @@ void DualScreen::RequestSecondaryTeardown() {
   }
 }
 
+bool DualScreen::HasSecondaryDisplay() {
+  if (surface_) return true;
+  std::lock_guard<std::mutex> lock(pending_mutex_);
+  return have_pending_;
+}
+
 void DualScreen::OnSecondaryTouch(uint32_t pointer_id, int action, float x, float y) {
   auto* ctx = app_context_.load(std::memory_order_acquire);
   if (!ctx) {

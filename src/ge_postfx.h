@@ -30,5 +30,8 @@ int PostFxPresetCount();
 const char* PostFxPresetName(int index);
 void ApplyPostFxPreset(int index);
 void ResetPostFx();  // equivalent to ApplyPostFxPreset(0)
+// The preset the current values are, 0 while the filter is off, or -1 if they
+// have been adjusted by hand into something that is none of them.
+int CurrentPostFxPreset();
 
 }  // namespace ge

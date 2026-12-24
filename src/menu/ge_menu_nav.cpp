@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
 #include <limits>
 
@@ -24,17 +23,54 @@ constexpr Row kRestartRow = MakeRestartRow();
 
 constexpr Page kNoPage = {};
 
+// Settings are text with a full stop as the decimal mark, whatever number
+// format the system has switched the program to (some desktops switch it to
+// the user's own at startup, and strtod and printf follow it). So numbers are
+// read and written by hand here.
 bool ParseNumber(std::string_view text, double* out) {
-  const std::string copy(text);
-  if (copy.empty()) {
+  size_t i = 0;
+  bool negative = false;
+  if (i < text.size() && (text[i] == '-' || text[i] == '+')) {
+    negative = text[i] == '-';
+    ++i;
+  }
+  double value = 0;
+  int digits = 0;
+  for (; i < text.size() && text[i] >= '0' && text[i] <= '9'; ++i, ++digits) {
+    value = value * 10 + (text[i] - '0');
+  }
+  if (i < text.size() && text[i] == '.') {
+    ++i;
+    double place = 0.1;
+    for (; i < text.size() && text[i] >= '0' && text[i] <= '9'; ++i, ++digits) {
+      value += (text[i] - '0') * place;
+      place *= 0.1;
+    }
+  }
+  if (digits == 0) {
     return false;
   }
-  char* end = nullptr;
-  const double value = std::strtod(copy.c_str(), &end);
-  if (end == copy.c_str() || *end != '\0' || !std::isfinite(value)) {
+  if (i < text.size() && (text[i] == 'e' || text[i] == 'E')) {
+    ++i;
+    bool down = false;
+    if (i < text.size() && (text[i] == '-' || text[i] == '+')) {
+      down = text[i] == '-';
+      ++i;
+    }
+    int exponent = 0;
+    int exponent_digits = 0;
+    for (; i < text.size() && text[i] >= '0' && text[i] <= '9'; ++i, ++exponent_digits) {
+      exponent = std::min(exponent * 10 + (text[i] - '0'), 400);
+    }
+    if (exponent_digits == 0) {
+      return false;
+    }
+    value *= std::pow(10.0, down ? -exponent : exponent);
+  }
+  if (i != text.size() || !std::isfinite(value)) {
     return false;
   }
-  *out = value;
+  *out = negative ? -value : value;
   return true;
 }
 
@@ -43,16 +79,20 @@ bool IsOn(std::string_view value) {
 }
 
 std::string FormatNumber(double value, int decimals) {
-  char buffer[48];
-  std::snprintf(buffer, sizeof(buffer), "%.*f", std::clamp(decimals, 0, 9), value);
-  std::string out = buffer;
-  std::replace(out.begin(), out.end(), ',', '.');
-  // "-0.00" is zero.
-  if (!out.empty() && out[0] == '-' &&
-      out.find_first_not_of("0.", 1) == std::string::npos) {
-    out.erase(0, 1);
+  decimals = std::clamp(decimals, 0, 9);
+  if (!std::isfinite(value) || std::fabs(value) > 1e15) {
+    value = 0;
   }
-  return out;
+  const long long scaled = std::llround(std::fabs(value) * std::pow(10.0, decimals));
+  std::string digits = std::to_string(scaled);
+  if (decimals > 0) {
+    if (digits.size() <= static_cast<size_t>(decimals)) {
+      digits.insert(0, static_cast<size_t>(decimals) + 1 - digits.size(), '0');
+    }
+    digits.insert(digits.size() - static_cast<size_t>(decimals), ".");
+  }
+  // Nothing that rounds to zero is written as "-0.00".
+  return (value < 0 && scaled != 0 ? "-" : "") + digits;
 }
 
 std::string Trimmed(std::string_view text) {
@@ -653,9 +693,11 @@ void Menu::PickOption(int option_index) {
 
 void Menu::Scroll(int rows) {
   if (mode_ == Mode::kList) {
-    list_selected_ =
-        std::clamp(list_selected_ + rows, 0, std::max(0, static_cast<int>(list_.size()) - 1));
-    list_top_ = list_top();
+    const int items = static_cast<int>(list_.size());
+    const int top = std::clamp(list_top() + rows, 0, std::max(0, items - kVisibleRows));
+    const int last_in_view = std::min(items - 1, top + kVisibleRows - 1);
+    list_selected_ = std::clamp(list_selected_, top, std::max(top, last_in_view));
+    list_top_ = top;
     return;
   }
   if (mode_ != Mode::kBrowse) {

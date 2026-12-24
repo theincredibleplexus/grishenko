@@ -1,5 +1,6 @@
 // Moving around the menu and changing things in it, with nothing drawn.
 
+#include <clocale>
 #include <string>
 #include <vector>
 
@@ -575,6 +576,33 @@ TEST_CASE("nav: the last device used is remembered", "[nav]") {
   CHECK(menu.last_device() == Device::kTouch);
   menu.SelectSection(1, kPad);
   CHECK(menu.last_device() == Device::kPad);
+  menu.NoteDevice(Device::kKeyboard);  // what the menu was opened with
+  CHECK(menu.last_device() == Device::kKeyboard);
+}
+
+TEST_CASE("nav: an open list scrolls under the wheel or a dragging finger", "[nav]") {
+  FakeSettings s;
+  s.v["max_fps"] = "30";
+  FakeActions a;
+  Menu menu(DefaultLayout(), HandheldEnv(), s, a);
+  REQUIRE(Select(menu, "game.advanced.frame_limit"));
+  menu.Handle(Input::kAccept, kPad);
+  REQUIRE(menu.mode() == Menu::Mode::kList);
+  REQUIRE(menu.list().size() == 10);
+  menu.Scroll(1);
+  CHECK(menu.list_top() == 1);
+  CHECK(menu.list_selected() == 1);  // the selection is carried along, staying in view
+  menu.Scroll(100);
+  CHECK(menu.list_top() == 4);
+  CHECK(menu.list_selected() == 4);
+  menu.Scroll(-2);
+  CHECK(menu.list_top() == 2);
+  CHECK(menu.list_selected() == 4);
+  menu.Scroll(-100);
+  CHECK(menu.list_top() == 0);
+  CHECK(menu.list_selected() == 4);
+  CHECK(s.sets == 0);
+  CHECK(menu.scroll_top() == 0);  // the page under the list did not move
 }
 
 TEST_CASE("nav: a picture style is applied by its index", "[nav]") {
@@ -611,4 +639,39 @@ TEST_CASE("nav: rows hidden on this platform cannot be reached", "[nav]") {
     CHECK(Select(menu, "controls.touch.show") == env.android);
     CHECK(Select(menu, "game.change_folder") == env.android);
   }
+}
+
+TEST_CASE("nav: numbers are read and written the same where the decimal mark is a comma", "[nav]") {
+  // Some systems switch the program to the user's own number format at
+  // startup. Settings are always stored with a full stop.
+  const std::string before = std::setlocale(LC_NUMERIC, nullptr);
+  const char* comma = nullptr;
+  for (const char* name : {"de-DE", "de_DE.UTF-8", "de_DE", "German_Germany.1252", "fr-FR"}) {
+    if (std::setlocale(LC_NUMERIC, name) != nullptr) {
+      comma = name;
+      break;
+    }
+  }
+  if (comma == nullptr) {
+    SKIP("no comma-decimal number format is installed here");
+  }
+  FakeSettings s;
+  s.v["postfx_brightness"] = "0.50";
+  s.v["ge_touch_look_sens"] = "2.5";
+  FakeActions a;
+  Menu menu(DefaultLayout(), HandheldEnv(), s, a);
+  REQUIRE(Select(menu, "picture.adjust.brightness"));
+  const std::string shown = Selected(menu).value;
+  const double fraction = Selected(menu).fraction;
+  menu.Handle(Input::kRight, kPad);
+  const std::string stepped = s.v["postfx_brightness"];
+  REQUIRE(Select(menu, "controls.touch.speed"));
+  menu.Handle(Input::kLeft, kPad);
+  const std::string speed = s.v["ge_touch_look_sens"];
+  std::setlocale(LC_NUMERIC, before.c_str());
+
+  CHECK(shown == "0.50");
+  CHECK(fraction == 0.75);
+  CHECK(stepped == "0.55");
+  CHECK(speed == "2.4");
 }

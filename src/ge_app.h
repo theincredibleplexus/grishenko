@@ -258,8 +258,20 @@ class GeApp : public rex::ReXApp {
     // ("ge <build stamp>"); the internal app name stays "ge" so ge.toml and the
     // user data dir are unchanged.
     if (window()) window()->SetTitle("GoldenEye");
-    rex::ui::RegisterBind("bind_pause_menu", "Escape", "Pause menu",
-                          [this] { TogglePauseMenu(); });
+    // Escape, and Android's Back (which the platform layer hands on as
+    // Escape): opens the menu, and in an open menu goes back one level, closing
+    // it from the top.
+    rex::ui::RegisterBind("bind_pause_menu", "Escape", "Pause menu", [this] {
+      if (menu_) {
+        menu_->OnBackKey();
+      } else {
+#if defined(__ANDROID__)
+        OpenPauseMenu(ge::menu::Device::kTouch);
+#else
+        OpenPauseMenu(ge::menu::Device::kKeyboard);
+#endif
+      }
+    });
     // Controller route into the same menu. This is the only way in on Android:
     // there is no keyboard for the ESC bind above, and the platform layer
     // routes every input event to the gamepad driver, so touch never reaches
@@ -326,23 +338,8 @@ class GeApp : public rex::ReXApp {
     // (TogglePauseMenu(), below) deferred to the UI thread -- this can be
     // invoked from a guest thread once ge_bench_exit finishes a replay.
     ge::ReplayInit(user_data_root(), [this] {
-      app_context().CallInUIThreadDeferred([this] {
-        if (runtime() && runtime()->kernel_state()) {
-          runtime()->kernel_state()->TerminateTitle();
-        }
-        // Mirror ReXApp::OnClosing's hard-exit tail (SDK src/ui/rex_app.cpp)
-        // instead of QuitFromUIThread(): normal subsystem teardown can
-        // deadlock on a host lock still held by a straggler guest thread that
-        // TerminateTitle's cooperative drain deliberately leaves running.
-        // ge_bench_exit exists so an on-device run can quit itself
-        // unattended -- QuitFromUIThread() alone does not guarantee that.
-        if (runtime() && runtime()->graphics_system()) {
-          runtime()->graphics_system()->PersistCaches();
-        }
-        rex::FlushLogging();
-        std::this_thread::sleep_for(std::chrono::milliseconds(150));
-        std::_Exit(0);
-      });
+      // ge_bench_exit exists so an on-device run can quit itself unattended.
+      app_context().CallInUIThreadDeferred([this] { LeaveNow("replay finished"); });
     });
     return ge::RunStartupAssetCheck(game_data_root(), user_data_root(),
                                     app_context());
@@ -489,27 +486,53 @@ class GeApp : public rex::ReXApp {
     if (!want_fps && fps_overlay_) fps_overlay_.reset();
   }
 
-  // ESC handler: open or close the menu. The game keeps running underneath.
+  // The controller's menu button: open the menu, or close it outright.
   void TogglePauseMenu() {
-    // Logged because on Android the controller chord is the only way in, and a
-    // silent no-op here is indistinguishable from the chord never firing.
+    // Logged because on a handheld this button may be the only way in, and a
+    // silent no-op here is indistinguishable from the press never arriving.
     REXKRNL_INFO("GEMENU toggle: {} (drawer={})", menu_ ? "closing" : "opening",
                  imgui_drawer() ? "yes" : "null");
     if (menu_) {
       menu_->RequestClose();  // on_closed clears menu_
       return;
     }
+    OpenPauseMenu(ge::menu::Device::kPad);
+  }
+
+  // Opens the menu. The game keeps running underneath. opened_with is the
+  // device that asked, so the menu's hint bar names the right buttons.
+  void OpenPauseMenu(ge::menu::Device opened_with) {
+    if (menu_ || !imgui_drawer()) {
+      return;
+    }
+    // The size the menu is drawn at, and what it has to draw with. One line a
+    // screenshot-free bug report can be read from.
+    uint32_t width = 0;
+    uint32_t height = 0;
+    float u = 1.0f;
+    if (window()) {
+      width = window()->GetActualPhysicalWidth();
+      height = window()->GetActualPhysicalHeight();
+      if (width > 0 && height > 0) {
+        u = std::min(static_cast<float>(height) / 1080.0f, static_cast<float>(width) / 1920.0f);
+      }
+    }
+    ge::menu::GetLogo().Ensure(immediate_drawer(), u);
+    REXKRNL_INFO("GEMENU open: {}x{} u={:.2f} display_font={} logo={}", width, height, u,
+                 ge::menu::GetFonts().display_font ? "yes" : "no",
+                 ge::menu::GetLogo().available() ? "yes" : "no");
+
     GeMenuDialog::Callbacks cb;
     cb.on_closed = [this] {
       menu_ = nullptr;
       ge::SetMouselookSuppressed(false);  // re-enable mouse-look on menu close
       ge::inputmap::SetGuestInputSuppressed(false);
+      REXKRNL_INFO("GEMENU closed");
     };
+    cb.has_second_screen = [] { return ge::DualScreen::Get().HasSecondaryDisplay(); };
+    // Deferred to the UI thread: never leave from inside the paint.
     cb.on_quit = [this] {
-      if (runtime() && runtime()->kernel_state()) {
-        runtime()->kernel_state()->TerminateTitle();
-      }
-      app_context().QuitFromUIThread();
+      app_context().CallInUIThreadDeferred([this] { LeaveNow("quit chosen in the menu"); });
     };
     cb.get_fullscreen = [this] { return window() && window()->IsFullscreen(); };
     cb.request_fullscreen = [this](bool v) {
@@ -543,23 +566,40 @@ class GeApp : public rex::ReXApp {
           on ? (user_data_root() / "ge_perf.csv").string() : std::string());
     };
     cb.request_restart = [this] {
-      // ONLINE tab "Save & Restart": the menu has already persisted the cvars;
+      // "Restart to apply": the menu has already persisted the cvars;
       // launch a fresh process (which reads the new ge.toml at boot) then tear
       // this one down. Deferred to the UI thread -- never quit/relaunch from
       // inside the paint (same reason as request_fullscreen).
       app_context().CallInUIThreadDeferred([this] {
         ge::LaunchSelfDetached();
-        if (runtime() && runtime()->kernel_state()) {
-          runtime()->kernel_state()->TerminateTitle();
-        }
-        app_context().QuitFromUIThread();
+        LeaveNow("restart to apply");
       });
     };
     ge::SetMouselookSuppressed(true);  // freeze mouse-look + free the cursor while the menu is up
     // The menu is driven with the same controller the game is reading, so the
     // game must stop seeing it -- otherwise navigating the menu also plays.
     ge::inputmap::SetGuestInputSuppressed(true);
-    menu_ = new GeMenuDialog(imgui_drawer(), std::move(cb));
+    menu_ = new GeMenuDialog(imgui_drawer(), std::move(cb), opened_with);
+  }
+
+  // Ends the process. UI thread only, and never from inside a paint.
+  //
+  // Mirrors ReXApp::OnClosing's hard-exit tail (SDK src/ui/rex_app.cpp)
+  // instead of QuitFromUIThread(): normal subsystem teardown can deadlock on a
+  // host lock still held by a straggler guest thread that TerminateTitle's
+  // cooperative drain deliberately leaves running. When it does, the window
+  // stays up, dead, and the process never ends.
+  [[noreturn]] void LeaveNow(const char* why) {
+    if (runtime() && runtime()->kernel_state()) {
+      runtime()->kernel_state()->TerminateTitle();
+    }
+    if (runtime() && runtime()->graphics_system()) {
+      runtime()->graphics_system()->PersistCaches();
+    }
+    REXKRNL_INFO("GEAPP leaving: {}", why);
+    rex::FlushLogging();
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    std::_Exit(0);
   }
 
   GeMenuDialog* menu_ = nullptr;  // non-owning; self-deletes via the drawer
