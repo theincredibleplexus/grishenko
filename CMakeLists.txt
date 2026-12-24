@@ -24,6 +24,7 @@ set(GE_SOURCES
     src/ge_gamestate.cpp
     src/ge_menu.cpp
     src/menu/ge_menu_layout.cpp   # the pause menu described as data (unit-tested: tests/)
+    src/menu/ge_menu_nav.cpp      # moving around it and changing things (unit-tested)
     src/ge_postfx.cpp
     src/ge_username.cpp
     src/ge_ce_patches.cpp
