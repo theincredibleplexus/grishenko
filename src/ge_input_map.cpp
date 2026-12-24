@@ -191,11 +191,11 @@ Table BuildFromCvars() {
 }
 
 // --- pause-menu support -----------------------------------------------------
-// The physical pad is republished every poll into one 32-bit atomic: buttons
-// in bits 0..15, left trigger in 16..23, right trigger in 24..31. A single
-// lock-free word keeps the UI thread's reads trivially consistent without
-// dragging in a wider atomic (see the note on Table above).
-std::atomic<uint32_t> g_physical{0};
+// The physical pad is republished every poll into one 64-bit atomic (the
+// layout is PackSnapshot's, in ge_pad_snapshot.h). A single lock-free word
+// keeps the UI thread's reads trivially consistent.
+std::atomic<uint64_t> g_physical{0};
+static_assert(std::atomic<uint64_t>::is_always_lock_free, "the snapshot must not need a lock");
 std::atomic<bool> g_suppressed{false};
 std::function<void()> g_chord_callback;  // set once at init, read on the input thread
 
@@ -211,10 +211,16 @@ int g_chord_cooldown = 0;      // polls remaining before another fire is allowed
 constexpr int kChordHoldPolls = 3;   // ~50ms: rides out contact bounce
 constexpr int kChordCooldown = 30;   // ~500ms between fires
 
-uint32_t PackSnapshot(const X_INPUT_GAMEPAD& pad) {
-  return static_cast<uint32_t>(static_cast<uint16_t>(pad.buttons)) |
-         (static_cast<uint32_t>(pad.left_trigger) << 16) |
-         (static_cast<uint32_t>(pad.right_trigger) << 24);
+// The pad as it arrived, before any remapping. The left stick rides along for
+// the pause menu, which is moved around with it.
+Snapshot SnapshotOf(const X_INPUT_GAMEPAD& pad) {
+  Snapshot snapshot;
+  snapshot.buttons = static_cast<uint16_t>(pad.buttons);
+  snapshot.left_trigger = static_cast<uint8_t>(pad.left_trigger);
+  snapshot.right_trigger = static_cast<uint8_t>(pad.right_trigger);
+  snapshot.left_x = StickToByte(static_cast<int16_t>(pad.thumb_lx));
+  snapshot.left_y = StickToByte(static_cast<int16_t>(pad.thumb_ly));
+  return snapshot;
 }
 
 // Rising edge of "every chord button held at once". Re-armed only after the
@@ -379,12 +385,7 @@ Table Current() {
 }
 
 Snapshot LastPhysical() {
-  const uint32_t packed = g_physical.load(std::memory_order_acquire);
-  Snapshot snapshot;
-  snapshot.buttons = static_cast<uint16_t>(packed & 0xFFFF);
-  snapshot.left_trigger = static_cast<uint8_t>((packed >> 16) & 0xFF);
-  snapshot.right_trigger = static_cast<uint8_t>((packed >> 24) & 0xFF);
-  return snapshot;
+  return UnpackSnapshot(g_physical.load(std::memory_order_acquire));
 }
 
 Source HeldSource(const Snapshot& snapshot) {
@@ -422,7 +423,7 @@ void ApplyLive(uint32_t user_index, X_INPUT_GAMEPAD& pad) {
     // Publish first: the rebinding UI must see the button the player actually
     // pressed, before any remap rewrites it, and it must keep seeing it while
     // the guest is suppressed.
-    g_physical.store(PackSnapshot(pad), std::memory_order_release);
+    g_physical.store(PackSnapshot(SnapshotOf(pad)), std::memory_order_release);
 
     // Bounded input diagnostic. On a handheld the chord is the only route into
     // the settings, so when it "does nothing" the first thing to establish is

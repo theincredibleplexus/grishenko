@@ -26,8 +26,10 @@ set(GE_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../src")
 add_executable(ge_unit_tests
     menu_layout_test.cpp
     menu_nav_test.cpp
+    menu_pad_test.cpp
     "${GE_SRC}/menu/ge_menu_layout.cpp"
     "${GE_SRC}/menu/ge_menu_nav.cpp"
+    "${GE_SRC}/menu/ge_menu_pad.cpp"
 )
 target_include_directories(ge_unit_tests PRIVATE "${GE_SRC}")
 target_link_libraries(ge_unit_tests PRIVATE Catch2::Catch2WithMain)

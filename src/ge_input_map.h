@@ -60,6 +60,8 @@
 
 #include <rex/input/input.h>
 
+#include "ge_pad_snapshot.h"
+
 namespace ge::inputmap {
 
 // The guest controls that can be re-sourced. Order is the Table index order;
@@ -147,14 +149,10 @@ void ApplyLive(uint32_t user_index, rex::input::X_INPUT_GAMEPAD& pad);
 // mapped to), a way to stop that input also reaching the game underneath, and
 // a chord to open itself with on a device that has no keyboard.
 
-// Just the digital state -- the rebindable controls, nothing else. Deliberately
-// not an X_INPUT_GAMEPAD: this is published through a single 32-bit atomic, so
-// readers never need a lock and no platform needs libatomic.
-struct Snapshot {
-  uint16_t buttons = 0;
-  uint8_t left_trigger = 0;
-  uint8_t right_trigger = 0;
-};
+// Snapshot (ge_pad_snapshot.h) is the buttons, the triggers and the left stick
+// -- what a rebind and the menu's own navigation need, nothing else.
+// Deliberately not an X_INPUT_GAMEPAD: it is published through a single 64-bit
+// atomic, so readers never need a lock.
 
 // The most recent pad seen *before* remapping. Keeps updating while the guest
 // is suppressed. Safe from any thread.
