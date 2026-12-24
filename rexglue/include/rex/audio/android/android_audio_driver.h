@@ -119,6 +119,9 @@ class AndroidAudioDriver : public AudioDriver {
   // Softens the edges of a dropout. Touched only from the realtime callback,
   // and from OpenStream() before the stream starts.
   UnderrunFader fader_;
+  // Overall volume (audio_volume). Touched only where frames are converted,
+  // on the guest audio thread, and from Initialize() before any arrive.
+  VolumeRamp volume_;
   // False until the first real audio reaches the device after a stream opens,
   // so the silence before the game starts making sound is not counted as a
   // dropout. Callback only.

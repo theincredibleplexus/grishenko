@@ -30,6 +30,7 @@
 // Defined by the SDL driver (always compiled in); reused here so the Android
 // path honours the same mute toggle.
 REXCVAR_DECLARE(bool, audio_mute);
+REXCVAR_DECLARE(int32_t, audio_volume);
 
 REXCVAR_DEFINE_BOOL(audio_health_log, true, "Audio",
                     "Android: log a GEAUDIO health line every 10 seconds (dropouts, device "
@@ -97,6 +98,7 @@ bool AndroidAudioDriver::Initialize() {
     return true;
   }
   running_.store(true);
+  volume_.Reset(REXCVAR_GET(audio_volume));
 
   {
     // One allocation for every frame buffer, kept until the driver is
@@ -534,6 +536,7 @@ void AndroidAudioDriver::SubmitFrame(uint32_t frame_ptr) {
         std::memset(output_frame, 0, frame_samples_ * sizeof(float));
         break;
     }
+    volume_.Apply(output_frame, kChannelSamples, device_channels_, REXCVAR_GET(audio_volume));
   }
 
   static uint32_t submit_count = 0;

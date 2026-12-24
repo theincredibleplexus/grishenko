@@ -5,11 +5,13 @@
  * @license     BSD 3-Clause License
  */
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <rex/audio/output_smoothing.h>
@@ -19,6 +21,8 @@ using rex::audio::FormatAudioHealthLine;
 using rex::audio::FramePacer;
 using rex::audio::NextDeviceBufferFrames;
 using rex::audio::UnderrunFader;
+using rex::audio::VolumeGain;
+using rex::audio::VolumeRamp;
 
 namespace {
 // Stereo frames whose last frame is L=1.0, R=-1.0.
@@ -289,4 +293,49 @@ TEST_CASE("pacer: without a frame size no credit is ever given", "[smoothing]") 
   int credits = 0;
   pacer.OnConsumed(100000, [&] { ++credits; });
   CHECK(credits == 0);
+}
+
+TEST_CASE("volume: gain follows the square of the percentage", "[smoothing]") {
+  CHECK(VolumeGain(100) == 1.0f);
+  CHECK(VolumeGain(50) == Catch::Approx(0.25f));
+  CHECK(VolumeGain(0) == 0.0f);
+  CHECK(VolumeGain(-5) == 0.0f);   // clamped
+  CHECK(VolumeGain(250) == 1.0f);  // clamped
+}
+
+TEST_CASE("volume: 100 percent leaves the samples untouched", "[smoothing]") {
+  VolumeRamp v;
+  std::vector<float> s = {0.5f, -0.25f, 1.0f, -1.0f};
+  v.Apply(s.data(), 2, 2, 100);
+  CHECK(s == std::vector<float>{0.5f, -0.25f, 1.0f, -1.0f});
+}
+
+TEST_CASE("volume: a change is ramped across one block, then holds", "[smoothing]") {
+  VolumeRamp v;
+  std::vector<float> a(256 * 2, 1.0f);
+  v.Apply(a.data(), 256, 2, 0);                              // 100 -> 0
+  CHECK(a[0] == Catch::Approx(1.0f).margin(0.01));           // starts at the old level
+  CHECK(a[255 * 2] == Catch::Approx(0.0f).margin(0.01));     // ends at the new level
+  bool falls = true, even = true, same = true;
+  for (size_t f = 1; f < 256; ++f) {
+    falls = falls && a[f * 2] <= a[(f - 1) * 2];                           // never rises
+    even = even && a[(f - 1) * 2] - a[f * 2] <= 1.0f / 255 + 1e-4f;        // no step above an even share
+    same = same && a[f * 2] == a[f * 2 + 1];                               // every channel, same gain
+  }
+  CHECK(falls);
+  CHECK(even);
+  CHECK(same);
+  std::vector<float> b(64 * 2, 1.0f);
+  v.Apply(b.data(), 64, 2, 0);
+  CHECK(std::all_of(b.begin(), b.end(), [](float x) { return x == 0.0f; }));
+}
+
+TEST_CASE("volume: reset returns to a settled level", "[smoothing]") {
+  VolumeRamp v;
+  std::vector<float> a(8 * 2, 1.0f);
+  v.Apply(a.data(), 8, 2, 0);
+  v.Reset(100);
+  std::vector<float> b = {0.5f, 0.5f};
+  v.Apply(b.data(), 1, 2, 100);
+  CHECK(b == std::vector<float>{0.5f, 0.5f});
 }

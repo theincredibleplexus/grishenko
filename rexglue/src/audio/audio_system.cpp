@@ -32,6 +32,10 @@ REXCVAR_DEFINE_BOOL(android_nice_audio_threads, true, "Audio",
 // Same value as Android's THREAD_PRIORITY_AUDIO.
 static constexpr int kAndroidAudioThreadNice = -16;
 
+REXCVAR_DEFINE_INT32(audio_volume, 100, "Audio",
+                     "Overall volume, 0 to 100 percent. Applied to everything the game plays")
+    .range(0, 100);
+
 REXCVAR_DEFINE_INT32(
     audio_maxqframes, 8, "Audio",
     "Max buffered audio frames (range 4-64). Lower reduces latency but may cause stuttering.");

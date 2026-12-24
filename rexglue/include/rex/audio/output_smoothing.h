@@ -186,6 +186,52 @@ class FramePacer {
   int64_t accumulator_ = 0;
 };
 
+/**
+ * The gain for an overall volume given in percent, 0 to 100.
+ *
+ * The square of the fraction: equal steps of a slider then sound like roughly
+ * equal steps of loudness, which a straight line does not.
+ */
+inline float VolumeGain(int32_t percent) {
+  const float fraction = static_cast<float>(std::clamp(percent, 0, 100)) / 100.0f;
+  return fraction * fraction;
+}
+
+/**
+ * Applies the overall volume to blocks of interleaved samples.
+ *
+ * A change of volume is spread evenly across one block. Landing it on a
+ * single sample would be a step in the signal, heard as a click.
+ */
+class VolumeRamp {
+ public:
+  /// Settle at a level, with no ramp (start of playback).
+  void Reset(int32_t percent = 100) { gain_ = VolumeGain(percent); }
+
+  void Apply(float* interleaved, size_t frames, uint32_t channels, int32_t percent) {
+    if (frames == 0 || channels == 0) {
+      return;
+    }
+    const float target = VolumeGain(percent);
+    if (gain_ == 1.0f && target == 1.0f) {
+      return;  // full volume: leave the samples exactly as they are
+    }
+    const float from = gain_;
+    const float step = frames > 1 ? (target - from) / static_cast<float>(frames - 1) : 0.0f;
+    for (size_t frame = 0; frame < frames; ++frame) {
+      const float gain = frame + 1 == frames ? target : from + step * static_cast<float>(frame);
+      float* samples = interleaved + frame * channels;
+      for (uint32_t channel = 0; channel < channels; ++channel) {
+        samples[channel] *= gain;
+      }
+    }
+    gain_ = target;
+  }
+
+ private:
+  float gain_ = 1.0f;
+};
+
 struct AudioHealthSnapshot {
   uint64_t callbacks = 0;            ///< output callbacks
   uint64_t empty_callbacks = 0;      ///< callbacks that had to invent at least one frame
