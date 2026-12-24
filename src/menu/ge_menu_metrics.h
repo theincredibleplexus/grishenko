@@ -78,4 +78,9 @@ Hit HitTest(const Metrics& metrics, float x, float y, int sections,
 enum class TrackDrag : uint8_t { kUndecided, kSlide, kScroll };
 TrackDrag ClassifyTrackDrag(float dx, float dy, float slop);
 
+// How wide the plate under a value is, in pixels. Values share one width so
+// their edges line up down the page; a value whose text (text_w, with pad on
+// each side) needs more gets a wider plate, and none is wider than room.
+float ValuePlateWidth(float text_w, float pad, float shared_w, float room);
+
 }  // namespace ge::menu

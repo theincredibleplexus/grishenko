@@ -168,4 +168,14 @@ TrackDrag ClassifyTrackDrag(float dx, float dy, float slop) {
   return std::fabs(dx) > std::fabs(dy) ? TrackDrag::kSlide : TrackDrag::kScroll;
 }
 
+float ValuePlateWidth(float text_w, float pad, float shared_w, float room) {
+  // Written so that a number that is not a number leaves the shared width.
+  float w = shared_w > 0 ? shared_w : 0.0f;
+  const float needed = text_w + pad * 2;
+  if (needed > w) {
+    w = needed;
+  }
+  return std::min(w, room > 0 ? room : 0.0f);
+}
+
 }  // namespace ge::menu

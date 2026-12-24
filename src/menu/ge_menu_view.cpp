@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <string_view>
 #include <vector>
 
@@ -12,23 +13,34 @@ namespace ge::menu {
 namespace {
 
 // The dossier's colours.
-constexpr ImU32 kDim = IM_COL32(8, 7, 6, 158);             // the game behind
-constexpr ImU32 kShadow = IM_COL32(0, 0, 0, 70);
-constexpr ImU32 kFolder = IM_COL32(216, 201, 160, 255);    // manila
-constexpr ImU32 kFolderEdge = IM_COL32(143, 127, 87, 255);
-constexpr ImU32 kRail = IM_COL32(198, 181, 136, 255);      // the left column, a shade darker
+constexpr ImU32 kDim = IM_COL32(8, 7, 6, 158);              // the game behind
+constexpr ImU32 kFolderTop = IM_COL32(220, 205, 165, 255);  // manila, lit from above
+constexpr ImU32 kFolderBottom = IM_COL32(212, 196, 152, 255);
+constexpr ImU32 kFolderEdge = IM_COL32(120, 104, 66, 242);
+constexpr ImU32 kRailTop = IM_COL32(204, 188, 143, 255);    // the left column, a shade darker
+constexpr ImU32 kRailBottom = IM_COL32(195, 178, 130, 255);
+constexpr ImU32 kCrease = IM_COL32(96, 80, 44, 120);        // a fold or hairline pressed into the card
+constexpr ImU32 kSheen = IM_COL32(255, 255, 255, 92);       // light catching an upper edge
 constexpr ImU32 kInk = IM_COL32(42, 37, 30, 255);
 constexpr ImU32 kInkSoft = IM_COL32(91, 79, 56, 255);
 constexpr ImU32 kRed = IM_COL32(168, 38, 28, 255);
-constexpr ImU32 kRowFill = IM_COL32(255, 255, 255, 56);
-constexpr ImU32 kRowEdge = IM_COL32(143, 127, 87, 140);
-constexpr ImU32 kRowSelFill = IM_COL32(168, 38, 28, 31);
-constexpr ImU32 kTrack = IM_COL32(154, 138, 96, 255);
-constexpr ImU32 kKnobEdge = IM_COL32(241, 231, 200, 255);
-constexpr ImU32 kPlate = IM_COL32(239, 229, 198, 255);     // the lighter card values sit on
-constexpr ImU32 kNoteFill = IM_COL32(255, 255, 255, 64);
-constexpr ImU32 kStamp = IM_COL32(168, 38, 28, 150);
-constexpr ImU32 kSheet = IM_COL32(216, 201, 160, 235);     // under an open list
+constexpr ImU32 kRedEdge = IM_COL32(100, 18, 12, 160);
+constexpr ImU32 kPaper = IM_COL32(244, 237, 216, 255);      // the selected row, and knobs
+constexpr ImU32 kPlate = IM_COL32(239, 229, 198, 255);      // the lighter card values sit on
+constexpr ImU32 kPlateEdge = IM_COL32(42, 37, 30, 199);
+constexpr ImU32 kRowFill = IM_COL32(228, 217, 188, 255);
+constexpr ImU32 kRowEdge = IM_COL32(128, 110, 68, 128);
+constexpr ImU32 kRowShade = IM_COL32(80, 60, 20, 38);       // the line of shadow under a row
+constexpr ImU32 kLift = IM_COL32(80, 50, 10, 86);           // the shadow under whatever is picked
+constexpr ImU32 kKnobShade = IM_COL32(35, 25, 5, 105);
+constexpr ImU32 kTrack = IM_COL32(161, 145, 106, 255);
+constexpr ImU32 kTrackShade = IM_COL32(40, 30, 10, 60);
+constexpr ImU32 kSwitchOff = IM_COL32(181, 165, 122, 255);
+constexpr ImU32 kSwitchEdge = IM_COL32(42, 37, 30, 140);
+constexpr ImU32 kMarkTrack = IM_COL32(42, 37, 30, 36);      // the scroll mark
+constexpr ImU32 kMarkThumb = IM_COL32(42, 37, 30, 140);
+constexpr ImU32 kStamp = IM_COL32(168, 38, 28, 199);
+constexpr ImU32 kSheet = IM_COL32(216, 201, 160, 235);      // under an open list
 
 struct Pen {
   ImDrawList* dl;
@@ -53,27 +65,33 @@ float FitSize(ImFont* font, float size, std::string_view text, float max_w) {
   return std::max(size * 0.6f, size * max_w / w);
 }
 
+// weight thickens the strokes by that many pixels: the display font is drawn
+// with hairlines, and names and titles need more body than that.
 void Text(const Pen& pen, ImFont* font, float size, ImVec2 pos, ImU32 colour,
-          std::string_view text) {
+          std::string_view text, float weight = 0) {
   if (font == nullptr || text.empty()) {
     return;
   }
-  pen.dl->AddText(font, size, ImVec2(std::round(pos.x), std::round(pos.y)), colour, text.data(),
-                  text.data() + text.size());
+  const ImVec2 at(std::round(pos.x), std::round(pos.y));
+  pen.dl->AddText(font, size, at, colour, text.data(), text.data() + text.size());
+  if (weight > 0) {
+    pen.dl->AddText(font, size, ImVec2(at.x + weight, at.y), colour, text.data(),
+                    text.data() + text.size());
+  }
 }
 
 // Text with its left edge at x, centred on the line y.
 float TextLeft(const Pen& pen, ImFont* font, float size, float x, float mid_y, ImU32 colour,
-               std::string_view text) {
+               std::string_view text, float weight = 0) {
   const ImVec2 box = Measure(font, size, text);
-  Text(pen, font, size, ImVec2(x, mid_y - box.y * 0.5f), colour, text);
+  Text(pen, font, size, ImVec2(x, mid_y - box.y * 0.5f), colour, text, weight);
   return box.x;
 }
 
 float TextRight(const Pen& pen, ImFont* font, float size, float x1, float mid_y, ImU32 colour,
-                std::string_view text) {
+                std::string_view text, float weight = 0) {
   const ImVec2 box = Measure(font, size, text);
-  Text(pen, font, size, ImVec2(x1 - box.x, mid_y - box.y * 0.5f), colour, text);
+  Text(pen, font, size, ImVec2(x1 - box.x, mid_y - box.y * 0.5f), colour, text, weight);
   return box.x;
 }
 
@@ -82,6 +100,28 @@ void TextCentred(const Pen& pen, ImFont* font, float size, const Rect& r, ImU32 
   const ImVec2 box = Measure(font, size, text);
   Text(pen, font, size,
        ImVec2((r.x0 + r.x1 - box.x) * 0.5f, (r.y0 + r.y1 - box.y) * 0.5f), colour, text);
+}
+
+// Text set with extra room between its letters, as a rubber stamp is cut.
+float SpacedWidth(ImFont* font, float size, std::string_view text, float gap) {
+  float w = 0;
+  for (size_t i = 0; i < text.size(); ++i) {
+    w += Measure(font, size, text.substr(i, 1)).x + (i + 1 < text.size() ? gap : 0.0f);
+  }
+  return w;
+}
+
+void SpacedText(const Pen& pen, ImFont* font, float size, ImVec2 pos, ImU32 colour,
+                std::string_view text, float gap) {
+  if (font == nullptr) {
+    return;
+  }
+  float x = pos.x;
+  for (size_t i = 0; i < text.size(); ++i) {
+    const std::string_view letter = text.substr(i, 1);
+    pen.dl->AddText(font, size, ImVec2(x, pos.y), colour, letter.data(), letter.data() + 1);
+    x += Measure(font, size, letter).x + gap;
+  }
 }
 
 ImVec2 Min(const Rect& r) { return ImVec2(r.x0, r.y0); }
@@ -93,6 +133,49 @@ void Outline(const Pen& pen, const Rect& r, ImU32 colour, float rounding, float 
   const float h = thickness * 0.5f;
   pen.dl->AddRect(ImVec2(r.x0 + h, r.y0 + h), ImVec2(r.x1 - h, r.y1 - h), colour,
                   std::max(0.0f, rounding - h), 0, thickness);
+}
+
+// A soft shadow under a shape: the shape drawn a few times, each a little
+// larger and fainter, moved down by drop. colour's alpha is how dark the
+// shadow is right at the shape's edge. Whatever casts it must be opaque.
+void Shadow(const Pen& pen, const Rect& r, float rounding, float blur, float drop, ImU32 colour) {
+  constexpr int kLayers = 4;
+  const ImU32 alpha = (colour >> IM_COL32_A_SHIFT) & 0xFF;
+  const ImU32 layer = (colour & ~IM_COL32_A_MASK) |
+                      (std::max<ImU32>(1, alpha / kLayers) << IM_COL32_A_SHIFT);
+  for (int i = kLayers; i >= 1; --i) {
+    const float grow = blur * 0.6f * static_cast<float>(i) / kLayers;
+    pen.dl->AddRectFilled(ImVec2(r.x0 - grow, r.y0 - grow + drop),
+                          ImVec2(r.x1 + grow, r.y1 + grow + drop), layer, rounding + grow);
+  }
+}
+
+// Recolours what was added to the draw list since first_vertex so that it
+// runs from one colour at y0 to another at y1. Each point keeps its own
+// transparency, so smoothed edges stay smooth.
+void ShadeDown(ImDrawList* dl, int first_vertex, float y0, float y1, ImU32 top, ImU32 bottom) {
+  const float span = y1 - y0;
+  if (!(span > 0)) {
+    return;
+  }
+  const auto channel = [](ImU32 a, ImU32 b, int shift, float t) {
+    const float from = static_cast<float>((a >> shift) & 0xFF);
+    const float to = static_cast<float>((b >> shift) & 0xFF);
+    return static_cast<ImU32>(std::lround(from + (to - from) * t)) << shift;
+  };
+  for (int i = first_vertex; i < dl->VtxBuffer.Size; ++i) {
+    ImDrawVert& v = dl->VtxBuffer[i];
+    const float t = std::clamp((v.pos.y - y0) / span, 0.0f, 1.0f);
+    v.col = (v.col & IM_COL32_A_MASK) | channel(top, bottom, IM_COL32_R_SHIFT, t) |
+            channel(top, bottom, IM_COL32_G_SHIFT, t) | channel(top, bottom, IM_COL32_B_SHIFT, t);
+  }
+}
+
+void FillDown(const Pen& pen, const Rect& r, ImU32 top, ImU32 bottom, float rounding,
+              ImDrawFlags flags = 0) {
+  const int first = pen.dl->VtxBuffer.Size;
+  pen.dl->AddRectFilled(Min(r), Max(r), top, rounding, flags);
+  ShadeDown(pen.dl, first, r.y0, r.y1, top, bottom);
 }
 
 // A small arrowhead pointing left (-1) or right (+1), centred at (cx, cy).
@@ -115,29 +198,29 @@ std::string Upper(std::string_view text) {
 void DrawFolder(const Pen& pen) {
   const Metrics& m = pen.m;
   const float u = pen.u;
-  const float corner = 19 * u;
-  const float edge = std::max(2.0f, 6 * u);
+  const float corner = 18 * u;
+  const float edge = std::max(1.5f, 2 * u);
 
   pen.dl->AddRectFilled(Min(m.screen), Max(m.screen), kDim);
-
-  // A soft shadow under the folder.
-  for (int i = 3; i >= 1; --i) {
-    const float grow = static_cast<float>(i) * 5 * u;
-    pen.dl->AddRectFilled(ImVec2(m.folder.x0 - grow, m.folder.y0 - grow + 10 * u),
-                          ImVec2(m.folder.x1 + grow, m.folder.y1 + grow + 10 * u), kShadow,
-                          corner + grow);
-  }
+  Shadow(pen, m.folder, corner, 56 * u, 20 * u, IM_COL32(0, 0, 0, 170));
 
   // The folder's tab, standing a little above its top edge.
-  const Rect tab = {m.folder.x0 + 44 * u, m.folder.y0 - 18 * u, m.folder.x0 + 360 * u,
+  const Rect tab = {m.folder.x0 + 44 * u, m.folder.y0 - 20 * u, m.folder.x0 + 360 * u,
                     m.folder.y0 + corner};
-  pen.dl->AddRectFilled(Min(tab), Max(tab), kRail, 12 * u, ImDrawFlags_RoundCornersTop);
-  pen.dl->AddRect(Min(tab), Max(tab), kFolderEdge, 12 * u, ImDrawFlags_RoundCornersTop, edge * 0.6f);
+  pen.dl->AddRectFilled(Min(tab), Max(tab), kRailTop, 12 * u, ImDrawFlags_RoundCornersTop);
+  pen.dl->AddRect(Min(tab), Max(tab), kFolderEdge, 12 * u, ImDrawFlags_RoundCornersTop, edge);
 
-  pen.dl->AddRectFilled(Min(m.folder), Max(m.folder), kFolder, corner);
-  pen.dl->AddRectFilled(Min(m.left), Max(m.left), kRail, corner, ImDrawFlags_RoundCornersLeft);
-  pen.dl->AddRectFilled(ImVec2(m.left.x1 - edge * 0.5f, m.left.y0),
-                        ImVec2(m.left.x1 + edge * 0.5f, m.left.y1), kFolderEdge);
+  FillDown(pen, m.folder, kFolderTop, kFolderBottom, corner);
+  FillDown(pen, m.left, kRailTop, kRailBottom, corner, ImDrawFlags_RoundCornersLeft);
+  // The fold between the left column and the page: a crease with light on
+  // its far side.
+  pen.dl->AddRectFilled(ImVec2(m.left.x1 - 2.5f * u, m.left.y0 + edge),
+                        ImVec2(m.left.x1, m.left.y1 - edge), kCrease);
+  pen.dl->AddRectFilled(ImVec2(m.left.x1, m.left.y0 + edge),
+                        ImVec2(m.left.x1 + std::max(1.0f, u), m.left.y1 - edge), kSheen);
+  pen.dl->AddRectFilled(ImVec2(m.folder.x0 + corner, m.folder.y0 + edge),
+                        ImVec2(m.folder.x1 - corner, m.folder.y0 + edge + std::max(1.0f, 1.5f * u)),
+                        kSheen);
   Outline(pen, m.folder, kFolderEdge, corner, edge);
 }
 
@@ -167,24 +250,26 @@ void DrawLogo(const Pen& pen, const Logo& logo) {
 void DrawSections(const Pen& pen, const Menu& menu) {
   const Metrics& m = pen.m;
   const float u = pen.u;
-  const float edge = std::max(2.0f, 6 * u);
+  const float edge = std::max(1.5f, 2 * u);
+  const float hair = std::max(1.0f, 1.5f * u);
   const std::span<const Section> sections = menu.layout().sections;
   for (int i = 0; i < static_cast<int>(sections.size()); ++i) {
     const Rect r = m.Section(i);
     const bool on = i == menu.section();
     const std::string_view name = sections[static_cast<size_t>(i)].name;
-    float text_x = r.x0 + 44 * u;
+    const float text_x = r.x0 + 46 * u;
     if (on) {
-      // The open section is the page's own colour and runs into it.
-      pen.dl->AddRectFilled(Min(r), ImVec2(r.x1 + edge * 0.5f, r.y1), kFolder);
-      pen.dl->AddRectFilled(Min(r), ImVec2(r.x1 + edge * 0.5f, r.y0 + edge * 0.6f), kFolderEdge);
-      pen.dl->AddRectFilled(ImVec2(r.x0, r.y1 - edge * 0.6f), ImVec2(r.x1 + edge * 0.5f, r.y1),
-                            kFolderEdge);
-      pen.dl->AddRectFilled(Min(r), ImVec2(r.x0 + 16 * u, r.y1), kRed);
+      // The open section is the page's own colour and runs into it, across
+      // the fold.
+      const Rect band = {r.x0 + edge, r.y0, r.x1 + std::max(1.0f, u), r.y1};
+      FillDown(pen, band, kFolderTop, IM_COL32(216, 201, 159, 255), 0);
+      pen.dl->AddRectFilled(ImVec2(band.x0, band.y0 - hair), ImVec2(r.x1, band.y0), kCrease);
+      pen.dl->AddRectFilled(ImVec2(band.x0, band.y1), ImVec2(r.x1, band.y1 + hair), kCrease);
+      pen.dl->AddRectFilled(Min(band), ImVec2(band.x0 + 10 * u, band.y1), kRed);
     }
     ImFont* font = FontFor(name, false);
     const float size = FitSize(font, m.label_size * 1.25f, name, r.x1 - text_x - 20 * u);
-    TextLeft(pen, font, size, text_x, MidY(r), on ? kInk : kInkSoft, name);
+    TextLeft(pen, font, size, text_x, MidY(r), on ? kInk : kInkSoft, name, on ? 0.6f * u : 0.0f);
   }
 }
 
@@ -204,15 +289,45 @@ void DrawStamp(const Pen& pen) {
   const Rect& r = pen.m.stamp;
   const float u = pen.u;
   const std::string_view word = "CLASSIFIED";
-  ImFont* font = FontFor(word, false);
-  const float size = FitSize(font, pen.m.label_size, word, r.w() - 60 * u);
-  const ImVec2 box = Measure(font, size, word);
-  const Rect frame = {(r.x0 + r.x1 - box.x) * 0.5f - 22 * u, (r.y0 + r.y1 - box.y) * 0.5f - 12 * u,
-                      (r.x0 + r.x1 + box.x) * 0.5f + 22 * u, (r.y0 + r.y1 + box.y) * 0.5f + 12 * u};
+  ImFont* font = pen.fonts.type_bold;
+  if (font == nullptr) {
+    return;
+  }
+  const float gap = 4 * u;
+  float size = 33 * u;
+  const float room = r.w() - 70 * u;
+  const float natural = SpacedWidth(font, size, word, gap);
+  if (natural > room && natural > 0) {
+    size = std::max(size * 0.6f, size * room / natural);
+  }
+  const ImVec2 box(SpacedWidth(font, size, word, gap), Measure(font, size, word).y);
+  const ImVec2 mid((r.x0 + r.x1) * 0.5f, (r.y0 + r.y1) * 0.5f);
+  const Rect frame = {mid.x - box.x * 0.5f - 30 * u, mid.y - box.y * 0.5f - 22 * u,
+                      mid.x + box.x * 0.5f + 30 * u, mid.y + box.y * 0.5f + 22 * u};
+  const Rect inner = {frame.x0 + 7 * u, frame.y0 + 7 * u, frame.x1 - 7 * u, frame.y1 - 7 * u};
+
   const int first = pen.dl->VtxBuffer.Size;
-  Outline(pen, frame, kStamp, 8 * u, std::max(2.0f, 5 * u));
-  TextCentred(pen, font, size, frame, kStamp, word);
-  Rotate(pen.dl, first, ImVec2((r.x0 + r.x1) * 0.5f, (r.y0 + r.y1) * 0.5f), -0.087f);  // 5 degrees
+  Outline(pen, frame, kStamp, 7 * u, std::max(2.0f, 4.5f * u));
+  Outline(pen, inner, kStamp, 3 * u, std::max(1.0f, 1.5f * u));
+  SpacedText(pen, font, size, ImVec2(mid.x - box.x * 0.5f, mid.y - box.y * 0.5f), kStamp, word, gap);
+  // Where the ink did not take: specks of the card underneath. The same
+  // specks every time, so the stamp does not shimmer.
+  uint32_t seed = 7;
+  const auto next = [&seed]() {
+    seed = seed * 1664525u + 1013904223u;
+    return static_cast<float>((seed >> 8) & 0xFFFF) / 65535.0f;
+  };
+  for (int i = 0; i < 46; ++i) {
+    const float x = frame.x0 + next() * frame.w();
+    const float y = frame.y0 + next() * frame.h();
+    const float size_x = (2 + next() * 5) * u;
+    const float size_y = size_x * (0.6f + next() * 0.8f);
+    const ImU32 alpha = static_cast<ImU32>(140 + next() * 115);
+    pen.dl->AddRectFilled(ImVec2(x, y), ImVec2(x + size_x, y + size_y),
+                          (kRailBottom & ~IM_COL32_A_MASK) | (alpha << IM_COL32_A_SHIFT),
+                          std::min(size_x, size_y) * 0.5f);
+  }
+  Rotate(pen.dl, first, mid, -0.122f);  // 7 degrees
 }
 
 // --- the page ---------------------------------------------------------------
@@ -220,8 +335,9 @@ void DrawStamp(const Pen& pen) {
 void DrawTitle(const Pen& pen, const Menu& menu) {
   const Metrics& m = pen.m;
   const float u = pen.u;
-  const float rule = std::max(2.0f, 6 * u);
+  const float rule = std::max(1.5f, 3 * u);
   const std::string_view title = menu.page().title;
+  const float mid = m.title.y0 + (m.title.h() - rule) * 0.5f;
   float right = m.title.x1;
   if (menu.depth() > 0) {
     // Where Back leads: the section this page belongs to.
@@ -230,7 +346,6 @@ void DrawTitle(const Pen& pen, const Menu& menu) {
       const std::string_view parent = sections[static_cast<size_t>(menu.section())].name;
       ImFont* font = FontFor(parent, false);
       const float size = m.label_size * 0.9f;
-      const float mid = m.title.y0 + (m.title.h() - rule) * 0.5f;
       const float w = TextRight(pen, font, size, right, mid, kInkSoft, parent);
       Chevron(pen, right - w - 22 * u, mid, 11 * u, -1, kInkSoft);
       right -= w + 60 * u;
@@ -238,44 +353,55 @@ void DrawTitle(const Pen& pen, const Menu& menu) {
   }
   ImFont* font = FontFor(title, true);
   const float size = FitSize(font, m.title_size, title, right - m.title.x0);
-  TextLeft(pen, font, size, m.title.x0, m.title.y0 + (m.title.h() - rule) * 0.5f, kInk, title);
+  TextLeft(pen, font, size, m.title.x0, mid, kInk, title, 0.7f * u);
   pen.dl->AddRectFilled(ImVec2(m.title.x0, m.title.y1 - rule), Max(m.title), kInk);
 }
 
-// A rounded card holding a value, its right edge at x1. Returns its left edge.
-float ValueCard(const Pen& pen, float x1, float mid_y, std::string_view text, bool arrows,
-                bool waiting, float max_w) {
+// The plate a value sits on, its right edge at x1. Plates share a width so
+// they line up down the page (ValuePlateWidth). Returns its left edge.
+float ValuePlate(const Pen& pen, float x1, float mid_y, std::string_view text, bool arrows,
+                 bool waiting, float room) {
   const float u = pen.u;
-  const float h = 68 * u;
-  const float pad = (arrows ? 62 : 30) * u;
+  const float h = 66 * u;
+  const float pad = (arrows ? 60 : 30) * u;
   ImFont* font = FontFor(text, false);
-  const float size = FitSize(font, pen.m.label_size, text, std::max(40 * u, max_w - pad * 2));
-  const ImVec2 box = Measure(font, size, text);
-  const float w = std::max(box.x + pad * 2, 150 * u);
-  const Rect card = {x1 - w, mid_y - h * 0.5f, x1, mid_y + h * 0.5f};
-  pen.dl->AddRectFilled(Min(card), Max(card), kPlate, h * 0.5f);
-  Outline(pen, card, waiting ? kRed : kInk, h * 0.5f, std::max(1.5f, 4 * u));
-  TextCentred(pen, font, size, card, waiting ? kRed : kInk, text);
+  const float w = ValuePlateWidth(Measure(font, pen.m.label_size, text).x, pad, 372 * u, room);
+  const float size = FitSize(font, pen.m.label_size, text, std::max(40 * u, w - pad * 2));
+  const Rect plate = {x1 - w, mid_y - h * 0.5f, x1, mid_y + h * 0.5f};
+  pen.dl->AddRectFilled(Min(plate), Max(plate), kPlate, h * 0.5f);
+  Outline(pen, plate, waiting ? kRed : kPlateEdge, h * 0.5f, std::max(1.5f, 2 * u));
+  TextCentred(pen, font, size, plate, waiting ? kRed : kInk, text);
   if (arrows) {
-    Chevron(pen, card.x0 + 32 * u, mid_y, 11 * u, -1, kInk);
-    Chevron(pen, card.x1 - 32 * u, mid_y, 11 * u, 1, kInk);
+    Chevron(pen, plate.x0 + 34 * u, mid_y, 11 * u, -1, kInk);
+    Chevron(pen, plate.x1 - 34 * u, mid_y, 11 * u, 1, kInk);
   }
-  return card.x0;
+  return plate.x0;
+}
+
+// A row's card. The picked one is paper, edged in red and lifted off the page.
+void RowCard(const Pen& pen, const Rect& r, bool selected) {
+  const float u = pen.u;
+  const float corner = 14 * u;
+  if (selected) {
+    Shadow(pen, r, corner, 20 * u, 8 * u, kLift);
+    pen.dl->AddRectFilled(Min(r), Max(r), kPaper, corner);
+    Outline(pen, r, kRed, corner, std::max(2.0f, 3.5f * u));
+    return;
+  }
+  pen.dl->AddRectFilled(ImVec2(r.x0, r.y0 + 2 * u), ImVec2(r.x1, r.y1 + 2.5f * u), kRowShade, corner);
+  pen.dl->AddRectFilled(Min(r), Max(r), kRowFill, corner);
+  pen.dl->AddRectFilled(ImVec2(r.x0 + corner, r.y0 + 1.5f * u),
+                        ImVec2(r.x1 - corner, r.y0 + 1.5f * u + std::max(1.0f, 2 * u)), kSheen);
+  Outline(pen, r, kRowEdge, corner, std::max(1.0f, 1.5f * u));
 }
 
 void DrawRow(const Pen& pen, const Rect& r, int slot, const RowView& view, bool selected) {
   const Metrics& m = pen.m;
   const float u = pen.u;
-  const float corner = 19 * u;
   const float mid = MidY(r);
   const float inset = 32 * u;
 
-  pen.dl->AddRectFilled(Min(r), Max(r), selected ? kRowSelFill : kRowFill, corner);
-  if (selected) {
-    Outline(pen, r, kRed, corner, std::max(2.0f, 7 * u));
-  } else {
-    Outline(pen, r, kRowEdge, corner, std::max(1.0f, 3 * u));
-  }
+  RowCard(pen, r, selected);
 
   const RowKind kind = view.row != nullptr ? view.row->kind : RowKind::kAction;
   float value_x0 = r.x1 - inset;  // where the value begins; the name must end before it
@@ -287,50 +413,62 @@ void DrawRow(const Pen& pen, const Rect& r, int slot, const RowView& view, bool 
   } else {
     switch (kind) {
       case RowKind::kToggle: {
-        const float w = 150 * u;
-        const float h = 68 * u;
-        const Rect plate = {r.x1 - inset - w, mid - h * 0.5f, r.x1 - inset, mid + h * 0.5f};
-        pen.dl->AddRectFilled(Min(plate), Max(plate), view.on ? kRed : kPlate, h * 0.5f);
-        Outline(pen, plate, view.on ? kRed : kInk, h * 0.5f, std::max(1.5f, 4 * u));
+        // A switch, so that on and off are told apart from a list of choices
+        // at a glance; the word beside it says which.
+        const float w = 108 * u;
+        const float h = 56 * u;
+        const Rect groove = {r.x1 - inset - w, mid - h * 0.5f, r.x1 - inset, mid + h * 0.5f};
+        pen.dl->AddRectFilled(Min(groove), Max(groove), view.on ? kRed : kSwitchOff, h * 0.5f);
+        Outline(pen, groove, view.on ? kRedEdge : kSwitchEdge, h * 0.5f, std::max(1.5f, 2 * u));
+        const float knob = 22 * u;
+        const float knob_x = view.on ? groove.x1 - 6 * u - knob : groove.x0 + 6 * u + knob;
+        pen.dl->AddCircleFilled(ImVec2(knob_x, mid + 2 * u), knob + u, kKnobShade, 32);
+        pen.dl->AddCircleFilled(ImVec2(knob_x, mid), knob, kPaper, 32);
         ImFont* font = FontFor(view.value, false);
-        TextCentred(pen, font, m.label_size, plate, view.on ? kPlate : kInk, view.value);
-        value_x0 = plate.x0;
+        const float word_x1 = groove.x0 - 24 * u;
+        value_x0 = word_x1 - TextRight(pen, font, m.label_size, word_x1, mid, kInk, view.value);
         break;
       }
       case RowKind::kChoice:
-        value_x0 = ValueCard(pen, r.x1 - inset, mid, view.value, true, false, half);
+        value_x0 = ValuePlate(pen, r.x1 - inset, mid, view.value, true, false, half);
         break;
       case RowKind::kPadBind: {
         const bool waiting = view.value == "PRESS A BUTTON";
         const std::string shown = waiting ? view.value : PadButtonLabel(view.value);
-        value_x0 = ValueCard(pen, r.x1 - inset, mid, shown, false, waiting, half);
+        value_x0 = ValuePlate(pen, r.x1 - inset, mid, shown, false, waiting, half);
         break;
       }
       case RowKind::kKeyBind: {
         const bool waiting = view.value == "PRESS A KEY";
         const std::string shown = view.value.empty() ? std::string("NONE") : Upper(view.value);
-        value_x0 = ValueCard(pen, r.x1 - inset, mid, shown, false, waiting, half);
+        value_x0 = ValuePlate(pen, r.x1 - inset, mid, shown, false, waiting, half);
         break;
       }
       case RowKind::kText:
-        value_x0 = ValueCard(pen, r.x1 - inset, mid, view.value.empty() ? "NONE" : view.value,
-                             false, false, half);
+        value_x0 = ValuePlate(pen, r.x1 - inset, mid, view.value.empty() ? "NONE" : view.value,
+                              false, false, half);
         break;
       case RowKind::kSlider: {
         const Rect track = m.SliderTrack(slot);
-        const float bar = 18 * u;
+        const float bar = 12 * u;
         const float f = static_cast<float>(std::clamp(view.fraction, 0.0, 1.0));
         const float knob_x = track.x0 + track.w() * f;
         pen.dl->AddRectFilled(ImVec2(track.x0, mid - bar * 0.5f), ImVec2(track.x1, mid + bar * 0.5f),
                               kTrack, bar * 0.5f);
+        // The groove is cut into the card: shade along its upper lip.
+        pen.dl->AddRectFilled(ImVec2(track.x0 + bar * 0.5f, mid - bar * 0.5f),
+                              ImVec2(track.x1 - bar * 0.5f, mid - bar * 0.5f + std::max(1.0f, 2.5f * u)),
+                              kTrackShade);
         if (f > 0) {
           pen.dl->AddRectFilled(ImVec2(track.x0, mid - bar * 0.5f), ImVec2(knob_x, mid + bar * 0.5f),
                                 kRed, bar * 0.5f);
         }
-        pen.dl->AddCircleFilled(ImVec2(knob_x, mid), 28 * u, kKnobEdge, 32);
-        pen.dl->AddCircleFilled(ImVec2(knob_x, mid), 22 * u, kRed, 32);
-        ImFont* font = FontFor(view.value, false);
-        TextRight(pen, font, m.label_size, r.x1 - inset, mid, kInk, view.value);
+        pen.dl->AddCircleFilled(ImVec2(knob_x, mid + 2 * u), 24 * u, kKnobShade, 32);
+        pen.dl->AddCircleFilled(ImVec2(knob_x, mid), 23 * u, kPaper, 32);
+        pen.dl->AddCircleFilled(ImVec2(knob_x, mid), 19 * u, kRed, 32);
+        // Numbers are typed: the display font has no decimal point, and its
+        // figures are small beside its capitals.
+        TextRight(pen, pen.fonts.type_bold, 34 * u, r.x1 - inset, mid, kInk, view.value);
         value_x0 = track.x0 - 28 * u;
         break;
       }
@@ -346,7 +484,8 @@ void DrawRow(const Pen& pen, const Rect& r, int slot, const RowView& view, bool 
   ImFont* font = FontFor(view.label, false);
   const float room = value_x0 - (r.x0 + inset) - 24 * u;
   const float size = FitSize(font, m.label_size, view.label, room);
-  TextLeft(pen, font, size, r.x0 + inset, mid, view.restart_row ? kRed : kInk, view.label);
+  TextLeft(pen, font, size, r.x0 + inset, mid, view.restart_row ? kRed : kInk, view.label,
+           0.45f * u);
 }
 
 void DrawScrollMark(const Pen& pen, const Rect& area, int count, int top, int shown) {
@@ -355,46 +494,68 @@ void DrawScrollMark(const Pen& pen, const Rect& area, int count, int top, int sh
   }
   const float u = pen.u;
   const float x0 = area.x1 + 12 * u;
-  const float w = std::max(2.0f, 8 * u);
-  pen.dl->AddRectFilled(ImVec2(x0, area.y0), ImVec2(x0 + w, area.y1), kRowEdge, w * 0.5f);
+  const float w = std::max(2.0f, 6 * u);
+  pen.dl->AddRectFilled(ImVec2(x0, area.y0), ImVec2(x0 + w, area.y1), kMarkTrack, w * 0.5f);
   const float span = area.h();
   const float y0 = area.y0 + span * static_cast<float>(top) / static_cast<float>(count);
   const float y1 = area.y0 + span * static_cast<float>(top + shown) / static_cast<float>(count);
-  pen.dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x0 + w, y1), kInkSoft, w * 0.5f);
+  pen.dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x0 + w, y1), kMarkThumb, w * 0.5f);
 }
 
 void DrawRows(const Pen& pen, const Menu& menu, const std::vector<RowView>& rows) {
   const int top = menu.scroll_top();
   const int count = static_cast<int>(rows.size());
+  // The picked row is drawn last: it is lifted, and its shadow falls on its
+  // neighbours.
+  int picked_slot = -1;
   for (int slot = 0; slot < Metrics::kSlots && top + slot < count; ++slot) {
     const int index = top + slot;
-    DrawRow(pen, pen.m.Row(slot), slot, rows[static_cast<size_t>(index)], index == menu.selected());
+    if (index == menu.selected()) {
+      picked_slot = slot;
+      continue;
+    }
+    DrawRow(pen, pen.m.Row(slot), slot, rows[static_cast<size_t>(index)], false);
+  }
+  if (picked_slot >= 0) {
+    DrawRow(pen, pen.m.Row(picked_slot), picked_slot, rows[static_cast<size_t>(top + picked_slot)],
+            true);
   }
   DrawScrollMark(pen, pen.m.rows_area, count, top, Metrics::kSlots);
 }
 
+void DrawListItem(const Pen& pen, const Rect& r, std::string_view text, bool selected) {
+  const float u = pen.u;
+  const float corner = 14 * u;
+  if (selected) {
+    Shadow(pen, r, corner, 20 * u, 8 * u, kLift);
+    pen.dl->AddRectFilled(Min(r), Max(r), kPaper, corner);
+    Outline(pen, r, kRed, corner, std::max(2.0f, 3.5f * u));
+  } else {
+    pen.dl->AddRectFilled(Min(r), Max(r), kPlate, corner);
+    Outline(pen, r, kPlateEdge, corner, std::max(1.0f, 1.5f * u));
+  }
+  ImFont* font = FontFor(text, false);
+  const float size = FitSize(font, pen.m.label_size, text, r.w() - 80 * u);
+  TextCentred(pen, font, size, r, kInk, text);
+}
+
 void DrawList(const Pen& pen, const Menu& menu) {
   const Metrics& m = pen.m;
-  const float u = pen.u;
   const std::vector<std::string> items = menu.list();
   const int top = menu.list_top();
   const int count = static_cast<int>(items.size());
-  pen.dl->AddRectFilled(Min(m.rows_area), Max(m.rows_area), kSheet, 19 * u);
+  pen.dl->AddRectFilled(Min(m.rows_area), Max(m.rows_area), kSheet, 14 * pen.u);
+  int picked_slot = -1;
   for (int slot = 0; slot < Metrics::kSlots && top + slot < count; ++slot) {
     const int index = top + slot;
-    const Rect r = m.ListItem(slot);
-    const bool selected = index == menu.list_selected();
-    const std::string& text = items[static_cast<size_t>(index)];
-    pen.dl->AddRectFilled(Min(r), Max(r), kPlate, 19 * u);
-    if (selected) {
-      pen.dl->AddRectFilled(Min(r), Max(r), kRowSelFill, 19 * u);
-      Outline(pen, r, kRed, 19 * u, std::max(2.0f, 7 * u));
-    } else {
-      Outline(pen, r, kInk, 19 * u, std::max(1.0f, 3 * u));
+    if (index == menu.list_selected()) {
+      picked_slot = slot;
+      continue;
     }
-    ImFont* font = FontFor(text, false);
-    const float size = FitSize(font, m.label_size, text, r.w() - 80 * u);
-    TextCentred(pen, font, size, r, kInk, text);
+    DrawListItem(pen, m.ListItem(slot), items[static_cast<size_t>(index)], false);
+  }
+  if (picked_slot >= 0) {
+    DrawListItem(pen, m.ListItem(picked_slot), items[static_cast<size_t>(top + picked_slot)], true);
   }
   const Rect column = {m.ListItem(0).x0, m.rows_area.y0, m.ListItem(0).x1, m.rows_area.y1};
   DrawScrollMark(pen, column, count, top, Metrics::kSlots);
@@ -406,15 +567,15 @@ void DrawNote(const Pen& pen, std::string_view text, bool flash) {
   if (text.empty()) {
     return;
   }
-  const float bar = std::max(2.0f, 10 * u);
-  pen.dl->AddRectFilled(Min(m.note), Max(m.note), kNoteFill);
-  pen.dl->AddRectFilled(Min(m.note), ImVec2(m.note.x0 + bar, m.note.y1), kRed);
+  const float bar = std::max(2.0f, 6 * u);
+  pen.dl->AddRectFilled(ImVec2(m.note.x0, m.note.y0 + 14 * u),
+                        ImVec2(m.note.x0 + bar, m.note.y1 - 14 * u), kRed, bar * 0.5f);
   ImFont* font = flash ? pen.fonts.type_bold : pen.fonts.small_print;
   if (font == nullptr) {
     return;
   }
-  const float x = m.note.x0 + bar + 22 * u;
-  const float wrap = m.note.x1 - 20 * u - x;
+  const float x = m.note.x0 + bar + 20 * u;
+  const float wrap = m.note.x1 - 8 * u - x;
   // Two lines at the usual size; a longer note is set a little smaller, never
   // below the smallest size the design allows.
   float size = m.small_size;
@@ -441,13 +602,13 @@ void DrawHints(const Pen& pen, const std::vector<Hint>& hints) {
   const Metrics& m = pen.m;
   const float u = pen.u;
   const float mid = MidY(m.hint);
-  const float key_h = 46 * u;
+  const float key_h = 44 * u;
   ImFont* key_font = pen.fonts.type_bold;
-  const float key_size = 26 * u;
+  const float key_size = 24 * u;
   float x = m.hint.x0;
   for (const Hint& hint : hints) {
     for (const std::string& key : hint.keys) {
-      const float w = std::max(key_h, Measure(key_font, key_size, key).x + 26 * u);
+      const float w = std::max(key_h, Measure(key_font, key_size, key).x + 28 * u);
       const Rect cap = {x, mid - key_h * 0.5f, x + w, mid + key_h * 0.5f};
       pen.dl->AddRectFilled(Min(cap), Max(cap), kInk, key_h * 0.5f);
       TextCentred(pen, key_font, key_size, cap, kPlate, key);

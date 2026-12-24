@@ -221,3 +221,23 @@ TEST_CASE("metrics: a finger on a slider's track slides it or scrolls the page, 
   CHECK(ClassifyTrackDrag(40, std::nanf(""), slop) == TrackDrag::kUndecided);
   CHECK(ClassifyTrackDrag(40, 0, std::nanf("")) == TrackDrag::kUndecided);
 }
+
+// Values sit on plates of one shared width so their edges line up down the
+// page. A value too long for it gets a wider plate rather than smaller text,
+// and no plate is wider than the room its row allows.
+TEST_CASE("metrics: value plates share a width unless the text needs more", "[metrics]") {
+  const float pad = 60;
+  const float shared = 348;
+  const float room = 660;
+  CHECK(ValuePlateWidth(40, pad, shared, room) == Approx(348));    // "OFF"
+  CHECK(ValuePlateWidth(228, pad, shared, room) == Approx(348));   // fits exactly
+  CHECK(ValuePlateWidth(300, pad, shared, room) == Approx(420));   // text and its padding
+  CHECK(ValuePlateWidth(900, pad, shared, room) == Approx(660));   // the row's room is the limit
+  CHECK(ValuePlateWidth(40, pad, shared, 200) == Approx(200));     // a narrow row: its room wins
+  // Sizes that are not sizes give the shared width, inside the room.
+  CHECK(ValuePlateWidth(std::nanf(""), pad, shared, room) == Approx(348));
+  CHECK(ValuePlateWidth(-50, pad, shared, room) == Approx(348));
+  CHECK(ValuePlateWidth(40, std::nanf(""), shared, room) == Approx(348));
+  CHECK(ValuePlateWidth(40, pad, shared, -10) == Approx(0));
+  CHECK(std::isfinite(ValuePlateWidth(40, pad, std::nanf(""), std::nanf(""))));
+}

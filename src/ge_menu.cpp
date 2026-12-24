@@ -685,8 +685,8 @@ void GeMenuDialog::DrawTextField(const Metrics& metrics) {
   ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(42, 37, 30, 255));
   ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, IM_COL32(168, 38, 28, 90));
   ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(168, 38, 28, 255));
-  ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, std::max(1.0f, 4 * metrics.u));
-  ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 12 * metrics.u);
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, std::max(1.5f, 2.5f * metrics.u));
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 14 * metrics.u);
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
                       ImVec2(18 * metrics.u, std::max(0.0f, (field.h() - size) * 0.5f)));
   if (fonts.body != nullptr) ImGui::PushFont(fonts.body, size);
