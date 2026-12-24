@@ -7,8 +7,8 @@ Analyzes the game's perf telemetry and names the likeliest bottlenecks:
                 "Record Perf CSV", or --perf_log_csv=<path> on desktop)
 
 Usage:
-  adb pull /sdcard/Android/data/com.sunjaycy.goldeneye/files/ge.log
-  adb pull /sdcard/Android/data/com.sunjaycy.goldeneye/files/ge_perf.csv
+  adb pull /sdcard/Android/data/com.grishenko.goldeneye/files/ge.log
+  adb pull /sdcard/Android/data/com.grishenko.goldeneye/files/ge_perf.csv
   python3 scripts/perf_report.py ge.log ge_perf.csv
 
 Any mix of .log and .csv files may be passed; each is auto-detected.

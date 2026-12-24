@@ -404,7 +404,7 @@ void ge_watchdog_thread() {
               "GEWATCHDOG TOTAL-FREEZE: last-frame stages cpexec={}us cpidle={}us wrm={}us "
               "present={}us gwait={}us gpu={}us strans={}us pcomp={}us texup={}us gio={}us "
               "| if a guest thread is burning CPU, attach with: "
-              "run-as com.sunjaycy.goldeneye simpleperf record -g -p <pid>",
+              "run-as com.grishenko.goldeneye simpleperf record -g -p <pid>",
               rex::perf::GetSnapshotCounter(rex::perf::CounterId::kCpExecuteUs),
               rex::perf::GetSnapshotCounter(rex::perf::CounterId::kCpIdleUs),
               rex::perf::GetSnapshotCounter(rex::perf::CounterId::kCpWaitRegMemUs),

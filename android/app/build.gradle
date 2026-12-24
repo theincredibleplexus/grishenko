@@ -26,7 +26,9 @@ android {
     }
 
     defaultConfig {
-        applicationId 'com.sunjaycy.goldeneye'
+        // A new id, so this installs as its own app beside the official one.
+        // -PappId=... overrides it (for a fork, or to update an older install).
+        applicationId (rootProject.findProperty('appId') ?: 'com.grishenko.goldeneye')
         minSdk 29          // Vulkan-capable baseline (matches ANDROID_PLATFORM)
         targetSdk 34
         // Grishenko. Read by cmake/ge_buildinfo.cmake too (log header).

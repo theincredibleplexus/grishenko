@@ -6,7 +6,7 @@
 # Usage: scripts/capture-audio-death.sh [output-dir]
 set -uo pipefail
 
-PKG=com.sunjaycy.goldeneye
+PKG=com.grishenko.goldeneye
 OUT=${1:-audio-death-$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$OUT"
 

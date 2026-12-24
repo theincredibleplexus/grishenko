@@ -108,7 +108,7 @@ No PC required. The app asks where your dump is the first time it runs:
 The dump is then read **in place** — nothing is copied, so leave the folder
 where it is and keep the ~700 MB free rather than spending it twice. Your
 choice is remembered in
-`Android/data/com.sunjaycy.goldeneye/files/user/ge_game_path.txt`; delete that
+`Android/data/com.grishenko.goldeneye/files/user/ge_game_path.txt`; delete that
 file, or move the folder, to be asked again.
 
 > [!NOTE]
@@ -122,11 +122,11 @@ instead — that needs no permission at all, and the app uses it automatically
 whenever no folder has been picked:
 
 ```sh
-adb push <dump>/. /sdcard/Android/data/com.sunjaycy.goldeneye/files/
+adb push <dump>/. /sdcard/Android/data/com.grishenko.goldeneye/files/
 ```
 
 ```
-/sdcard/Android/data/com.sunjaycy.goldeneye/files/
+/sdcard/Android/data/com.grishenko.goldeneye/files/
 ├── default.xex
 ├── music.xwb   sfx.xwb   …
 └── files/…              ← yes: a "files" folder inside "files"
@@ -143,7 +143,7 @@ with a list instead of a crash somewhere in the game:
   complete dump.
 
 The complete list is written to `ge_missing_files.txt` in the user data folder
-(`Android/data/com.sunjaycy.goldeneye/files/user/` on Android). If you're
+(`Android/data/com.grishenko.goldeneye/files/user/` on Android). If you're
 deliberately running a non-canonical dump, `--no-ge_fatal_on_missing_file`
 downgrades the check to a warning and launches anyway.
 
