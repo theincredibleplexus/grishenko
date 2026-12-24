@@ -25,12 +25,12 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <mutex>
-#include <queue>
-#include <stack>
 #include <thread>
 
 #include <rex/audio/audio_driver.h>
+#include <rex/audio/output_smoothing.h>
 #include <rex/thread.h>
 
 // Mirror AAudio.h's opaque-handle typedef so this header needs no NDK include.
@@ -65,6 +65,18 @@ class AndroidAudioDriver : public AudioDriver {
   void CloseStream();
   void StartFallbackPacer();
 
+  // Returns every queued frame to the unused list (frames_mutex_ must be held).
+  // Returns how many frames were thrown away.
+  uint32_t DropQueuedLocked();
+
+  // Realtime-safe bookkeeping at the end of each data callback: health
+  // counters, and the device-underrun check that grows the device buffer.
+  void NoteCallback(AAudioStream* stream, int32_t num_frames, uint32_t queue_depth,
+                    size_t gap_frames, int64_t entered_ns);
+
+  // Prints the GEAUDIO health line at most every 10 s. Submit thread only.
+  void MaybeLogHealth();
+
   // Releases the client semaphore once per kChannelSamples of output consumed
   // by the device, clocked off the AAudio callback instead of a sleep timer.
   // Bounded by the semaphore's max; surplus releases are silently dropped.
@@ -86,15 +98,60 @@ class AndroidAudioDriver : public AudioDriver {
   // Frame FIFO converted to the device layout on the (non-realtime) submit
   // thread, drained by the realtime callback. front_offset_ tracks partial
   // consumption of the head frame when AAudio's burst size is not a multiple
-  // of kChannelSamples. All three are guarded by frames_mutex_.
+  // of kChannelSamples. Everything down to front_offset_ is guarded by
+  // frames_mutex_.
+  //
+  // The frame buffers come from one block allocated in Initialize(), so
+  // neither the submit path nor the callback allocates while holding the lock
+  // the realtime thread waits on. 64 is the most the client semaphore lets the
+  // guest queue; the rest covers frames being converted. Each buffer is always
+  // in exactly one place: queued, unused, or held by SubmitFrame.
+  static constexpr uint32_t kPoolFrames = 72;
   std::mutex frames_mutex_;
-  std::queue<float*> frames_queued_;
-  std::stack<float*> frames_unused_;
+  std::unique_ptr<float[]> pool_storage_;
+  float* queued_[kPoolFrames] = {};  // ring, oldest at queue_head_
+  uint32_t queue_head_ = 0;
+  uint32_t queue_count_ = 0;
+  float* unused_[kPoolFrames] = {};  // stack
+  uint32_t unused_count_ = 0;
   size_t front_offset_ = 0;
 
-  // Per-channel frames consumed by the device but not yet credited to the
-  // semaphore. Touched only from the realtime callback; no lock needed.
-  int64_t pacing_accumulator_ = 0;
+  // Softens the edges of a dropout. Touched only from the realtime callback,
+  // and from OpenStream() before the stream starts.
+  UnderrunFader fader_;
+  // False until the first real audio reaches the device after a stream opens,
+  // so the silence before the game starts making sound is not counted as a
+  // dropout. Callback only.
+  bool primed_ = false;
+
+  // Stream facts, set in OpenStream().
+  std::atomic<int32_t> burst_{0};
+  std::atomic<int32_t> buffer_capacity_{0};
+  std::atomic<int32_t> buffer_frames_{0};
+  std::atomic<bool> exclusive_{false};
+
+  // Device underruns: last count read (for the health line) and the count
+  // already acted on (callback only).
+  std::atomic<int32_t> xruns_now_{0};
+  int32_t xruns_seen_ = 0;
+  int32_t xrun_check_frames_ = 0;
+
+  // Health counters: written by the callback, read and reset by the submit
+  // thread every 10 s.
+  std::atomic<uint64_t> cb_count_{0};
+  std::atomic<uint64_t> cb_empty_{0};
+  std::atomic<uint64_t> gap_frames_{0};
+  std::atomic<uint32_t> queue_min_{UINT32_MAX};
+  std::atomic<uint32_t> cb_gap_max_us_{0};
+  std::atomic<uint32_t> cb_dur_max_us_{0};
+  std::atomic<uint32_t> pool_exhausted_{0};
+  int64_t last_cb_ns_ = 0;      // callback only
+  int64_t last_health_ns_ = 0;  // submit thread only
+
+  // Credits the guest for device frames played, and for queued frames thrown
+  // away unplayed. OnConsumed is called only from the realtime callback, the
+  // rest only while no callback runs; no lock needed.
+  FramePacer pacer_{kChannelSamples};
 
   // Fallback timer pacer (used only when AAudio fails to open).
   std::thread pacing_thread_;

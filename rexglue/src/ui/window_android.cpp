@@ -15,12 +15,57 @@
 #include <rex/ui/window_android.h>
 
 #include <android/native_window.h>
+#include <dlfcn.h>
 
+#include <rex/cvar.h>
+#include <rex/logging.h>
+#include <rex/platform.h>
 #include <rex/ui/surface_android.h>
 #include <rex/ui/windowed_app_context_android.h>
 
+REXCVAR_DEFINE_INT32(android_refresh_hz, 0, "Display",
+                     "Android: ask the system to run the screen at this refresh rate while the "
+                     "game is shown (0 = leave it to the system). Needs Android 11 or later")
+    .range(0, 480)
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+
 namespace rex {
 namespace ui {
+
+namespace {
+
+// Asks Android for a refresh rate for this window's surface. The system treats
+// it as a strong hint: a 120 Hz screen showing a 60 fps game can drop to 60 Hz,
+// which costs less power and heat. ANativeWindow_setFrameRate arrived in
+// Android 11 (API 30) and the app supports Android 10, so the function is
+// looked up at run time instead of linked.
+void RequestRefreshRate(ANativeWindow* window) {
+  const int32_t hz = REXCVAR_GET(android_refresh_hz);
+  if (hz <= 0) {
+    return;
+  }
+  const int api = rex::GetAndroidApiLevel();
+  if (api < 30) {
+    REXLOG_INFO("GEDISPLAY refresh request skipped: needs Android 11 (api={})", api);
+    return;
+  }
+  using SetFrameRateFn = int32_t (*)(ANativeWindow*, float, int8_t);
+  static SetFrameRateFn set_frame_rate = [] {
+    void* lib = dlopen("libandroid.so", RTLD_NOW);
+    return lib ? reinterpret_cast<SetFrameRateFn>(dlsym(lib, "ANativeWindow_setFrameRate"))
+               : nullptr;
+  }();
+  if (!set_frame_rate) {
+    REXLOG_WARN("GEDISPLAY refresh request hz={} unavailable: symbol not found", hz);
+    return;
+  }
+  // 1 = ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE: content with its own
+  // fixed rate, so the system should prefer a matching (or multiple) refresh rate.
+  const int32_t rc = set_frame_rate(window, static_cast<float>(hz), 1);
+  REXLOG_INFO("GEDISPLAY refresh request hz={} result={}", hz, rc);
+}
+
+}  // namespace
 
 std::unique_ptr<Window> Window::Create(WindowedAppContext& app_context,
                                        const std::string_view title,
@@ -56,6 +101,7 @@ void AndroidWindow::SetNativeWindow(ANativeWindow* native_window) {
     return;
   }
   native_window_ = native_window;
+  RequestRefreshRate(native_window_);
   // Report the physical size first so the swapchain is created at the right
   // extent, then connect the surface (CreateSurfaceImpl uses native_window_),
   // then mark focused.

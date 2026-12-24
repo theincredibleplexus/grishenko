@@ -27,6 +27,7 @@ static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC, "This file is POSIX-only")
 #include <pthread.h>
 #include <semaphore.h>
 #include <sys/eventfd.h>
+#include <sys/resource.h>
 #include <sys/syscall.h>
 #include <sys/time.h>
 #include <sys/types.h>
@@ -80,6 +81,20 @@ void AndroidInitialize() {
       assert_not_null(android_pthread_getname_np_);
     }
   }
+}
+
+bool SetCurrentThreadNice(int nice, std::string_view label) {
+  const pid_t tid = gettid();
+  const std::string_view name = label.empty() ? std::string_view("(unnamed)") : label;
+  // With PRIO_PROCESS, Linux applies the value to the one thread whose id is given.
+  if (setpriority(PRIO_PROCESS, static_cast<id_t>(tid), nice) == 0) {
+    REXSYS_INFO("GETHREAD nice {} tid={} nice={} result=ok", name, static_cast<int>(tid), nice);
+    return true;
+  }
+  const int error = errno;
+  REXSYS_WARN("GETHREAD nice {} tid={} nice={} result=errno {}", name, static_cast<int>(tid),
+              nice, error);
+  return false;
 }
 
 void AndroidShutdown() {

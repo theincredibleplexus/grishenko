@@ -24,6 +24,14 @@
 #include <rex/thread.h>
 #include <rex/cvar.h>
 
+REXCVAR_DEFINE_BOOL(android_nice_audio_threads, true, "Audio",
+                    "Android: run the sound threads (Audio Worker, XMA Decoder) at nice -16, "
+                    "the level Android uses for audio")
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+
+// Same value as Android's THREAD_PRIORITY_AUDIO.
+static constexpr int kAndroidAudioThreadNice = -16;
+
 REXCVAR_DEFINE_INT32(
     audio_maxqframes, 8, "Audio",
     "Max buffered audio frames (range 4-64). Lower reduces latency but may cause stuttering.");
@@ -96,6 +104,12 @@ X_STATUS AudioSystem::Setup(system::KernelState* kernel_state) {
 }
 
 void AudioSystem::WorkerThreadMain() {
+  // Sound must keep up in real time: a late frame is an audible gap. Nothing
+  // asked for a priority for this thread before (see the cvar).
+  if (REXCVAR_GET(android_nice_audio_threads)) {
+    rex::thread::SetCurrentThreadNice(kAndroidAudioThreadNice, "Audio Worker");
+  }
+
   // Initialize driver and ringbuffer.
   Initialize();
 

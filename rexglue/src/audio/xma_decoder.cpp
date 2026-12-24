@@ -21,12 +21,15 @@
 #include <rex/system/function_dispatcher.h>
 #include <rex/system/thread_state.h>
 #include <rex/system/xthread.h>
+#include <rex/thread.h>
 
 extern "C" {
 #include "libavutil/log.h"
 }  // extern "C"
 
 REXCVAR_DEFINE_BOOL(ffmpeg_verbose, false, "Audio", "Verbose FFmpeg output (debug and above)");
+// Defined in audio_system.cpp.
+REXCVAR_DECLARE(bool, android_nice_audio_threads);
 
 // As with normal Microsoft, there are like twelve different ways to access
 // the audio APIs. Early games use XMA*() methods almost exclusively to touch
@@ -145,6 +148,12 @@ X_STATUS XmaDecoder::Setup(system::KernelState* kernel_state) {
 }
 
 void XmaDecoder::WorkerThreadMain() {
+  // Same level as the Audio Worker (see audio_system.cpp): decoded sound has to
+  // be ready when that thread asks for it.
+  if (REXCVAR_GET(android_nice_audio_threads)) {
+    rex::thread::SetCurrentThreadNice(-16, "XMA Decoder");
+  }
+
   while (worker_running_) {
     bool did_work = false;
 

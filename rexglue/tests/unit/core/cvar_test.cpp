@@ -9,6 +9,8 @@
 #include <clocale>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <map>
 #include <string>
 
 #include <catch2/catch_approx.hpp>
@@ -646,4 +648,202 @@ TEST_CASE("cvar double round-trip is locale-independent", "[cvar][locale]") {
 
     std::filesystem::remove(save_path);
   }
+}
+
+//=============================================================================
+// Save baseline, session overrides, load count, snapshots
+//=============================================================================
+
+namespace {
+std::string ReadWholeFile(const std::filesystem::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+}  // namespace
+
+TEST_CASE("save: no baseline matches legacy output", "[cvar][save]") {
+  rex::cvar::testing::ResetAllForTesting();
+  rex::cvar::SetFlagByName("test_int32_flag", "7");
+  REQUIRE_FALSE(rex::cvar::HasSaveBaseline());
+  REQUIRE(rex::cvar::SerializeForSave() == rex::cvar::SerializeToTOML());
+  rex::cvar::testing::ResetAllForTesting();
+}
+
+TEST_CASE("save: forced boot default is not written", "[cvar][save]") {
+  rex::cvar::testing::ResetAllForTesting();
+  rex::cvar::SetFlagByName("test_int32_flag", "7");
+  rex::cvar::MarkSaveBaseline();
+  REQUIRE(rex::cvar::HasSaveBaseline());
+  REQUIRE(rex::cvar::SerializeForSave().find("test_int32_flag") == std::string::npos);
+
+  rex::cvar::SetFlagByName("test_int32_flag", "9");
+  REQUIRE(rex::cvar::SerializeForSave().find("test_int32_flag = 9") != std::string::npos);
+
+  rex::cvar::SetFlagByName("test_int32_flag", "7");
+  REQUIRE(rex::cvar::SerializeForSave().find("test_int32_flag") == std::string::npos);
+
+  // The compiled default is a real choice when the boot value was something else.
+  rex::cvar::SetFlagByName("test_int32_flag", "42");
+  REQUIRE(rex::cvar::SerializeForSave().find("test_int32_flag = 42") != std::string::npos);
+  rex::cvar::testing::ResetAllForTesting();
+}
+
+TEST_CASE("save: session override is never written", "[cvar][save]") {
+  rex::cvar::testing::ResetAllForTesting();
+  rex::cvar::MarkSaveBaseline();
+  rex::cvar::SetFlagByName("test_string_flag", "user");
+  REQUIRE(rex::cvar::SetSessionOverride("test_string_flag", "temp"));
+  REQUIRE(rex::cvar::GetFlagByName("test_string_flag") == "temp");
+  REQUIRE(rex::cvar::SerializeForSave().find("test_string_flag = \"user\"") != std::string::npos);
+
+  // Changed while overridden: the override wins again next boot, so the saved
+  // value stays what the owner had chosen before it.
+  rex::cvar::SetFlagByName("test_string_flag", "menu");
+  REQUIRE(rex::cvar::SerializeForSave().find("test_string_flag = \"user\"") != std::string::npos);
+
+  REQUIRE(rex::cvar::SetSessionOverride("test_bool_flag", "true"));
+  REQUIRE(rex::cvar::GetFlagByName("test_bool_flag") == "true");
+  REQUIRE(rex::cvar::SerializeForSave().find("test_bool_flag") == std::string::npos);
+  REQUIRE(rex::cvar::ListSessionOverrides().size() == 2);
+
+  REQUIRE_FALSE(rex::cvar::SetSessionOverride("no_such_flag", "1"));
+  REQUIRE(rex::cvar::ListSessionOverrides().size() == 2);
+  rex::cvar::testing::ResetAllForTesting();
+}
+
+TEST_CASE("save: ResetAllForTesting clears baseline and overrides", "[cvar][save]") {
+  rex::cvar::testing::ResetAllForTesting();
+  rex::cvar::MarkSaveBaseline();
+  rex::cvar::SetSessionOverride("test_bool_flag", "true");
+  rex::cvar::testing::ResetAllForTesting();
+  REQUIRE_FALSE(rex::cvar::HasSaveBaseline());
+  REQUIRE(rex::cvar::ListSessionOverrides().empty());
+}
+
+TEST_CASE("save: quotes and backslashes round-trip", "[cvar][save]") {
+  rex::cvar::testing::ResetAllForTesting();
+  rex::cvar::MarkSaveBaseline();
+  const std::string tricky = "C:\\Games\\a \"b\"";
+  rex::cvar::SetFlagByName("test_string_flag", tricky);
+  auto path = std::filesystem::temp_directory_path() / "rex_cvar_roundtrip.toml";
+  std::filesystem::remove(path);
+  rex::cvar::SaveConfig(path);
+  rex::cvar::SetFlagByName("test_string_flag", "other");
+  rex::cvar::LoadConfig(path);
+  REQUIRE(rex::cvar::GetFlagByName("test_string_flag") == tricky);
+  REQUIRE(rex::cvar::LastLoadConfigCount() == 1);
+  std::filesystem::remove(path);
+  rex::cvar::testing::ResetAllForTesting();
+}
+
+TEST_CASE("save: baseline save replaces a stale file and leaves no temp file", "[cvar][save]") {
+  rex::cvar::testing::ResetAllForTesting();
+  auto path = std::filesystem::temp_directory_path() / "rex_cvar_stale.toml";
+  {
+    std::ofstream f(path);
+    f << "test_int32_flag = 9\n";
+  }
+  rex::cvar::MarkSaveBaseline();
+  rex::cvar::SaveConfig(path);
+  REQUIRE(std::filesystem::exists(path));
+  REQUIRE(ReadWholeFile(path).find("test_int32_flag") == std::string::npos);
+  REQUIRE_FALSE(std::filesystem::exists(path.string() + ".tmp"));
+  std::filesystem::remove(path);
+  rex::cvar::testing::ResetAllForTesting();
+}
+
+TEST_CASE("load: counts applied flags and survives a corrupt file", "[cvar][save]") {
+  rex::cvar::testing::ResetAllForTesting();
+  auto path = std::filesystem::temp_directory_path() / "rex_cvar_count.toml";
+  {
+    std::ofstream f(path);
+    f << "test_int32_flag = 9\ntest_bool_flag = true\nno_such_flag = 1\n";
+  }
+  rex::cvar::LoadConfig(path);
+  REQUIRE(rex::cvar::LastLoadConfigCount() == 2);
+
+  {
+    std::ofstream f(path);
+    f << "test_int32_flag = = [\n";
+  }
+  REQUIRE_NOTHROW(rex::cvar::LoadConfig(path));
+  REQUIRE(rex::cvar::LastLoadConfigCount() == 0);
+
+  {
+    std::ofstream f(path);
+    f << "test_int32_flag = 9\n";
+  }
+  rex::cvar::LoadConfig(path);
+  REQUIRE(rex::cvar::LastLoadConfigCount() == 1);
+  rex::cvar::LoadConfig(path.string() + ".missing");
+  REQUIRE(rex::cvar::LastLoadConfigCount() == 0);
+  std::filesystem::remove(path);
+  rex::cvar::testing::ResetAllForTesting();
+}
+
+TEST_CASE("load: reports whether the file was missing, read or unreadable", "[cvar][save]") {
+  rex::cvar::testing::ResetAllForTesting();
+  auto path = std::filesystem::temp_directory_path() / "rex_cvar_status.toml";
+  std::filesystem::remove(path);
+
+  CHECK(rex::cvar::LastLoadConfigStatus().empty());  // nothing loaded yet
+
+  rex::cvar::LoadConfig(path);
+  CHECK(rex::cvar::LastLoadConfigStatus() == "missing");
+
+  {
+    std::ofstream f(path);
+    f << "test_int32_flag = 9\n";
+  }
+  rex::cvar::LoadConfig(path);
+  CHECK(rex::cvar::LastLoadConfigStatus() == "ok");
+
+  {
+    std::ofstream f(path);
+    f << "test_int32_flag = = [\n";
+  }
+  rex::cvar::LoadConfig(path);
+  const std::string status = rex::cvar::LastLoadConfigStatus();
+  const std::string prefix = "unreadable: ";
+  CHECK(status.rfind(prefix, 0) == 0);
+  CHECK(status.size() > prefix.size());                 // carries the parser's reason
+  CHECK(status.find("line 1") != std::string::npos);    // and where it gave up
+  CHECK(status.find('\n') == std::string::npos);        // one log line
+  CHECK(rex::cvar::LastLoadConfigCount() == 0);
+
+  // A later good load clears the error.
+  {
+    std::ofstream f(path);
+    f << "test_int32_flag = 9\n";
+  }
+  rex::cvar::LoadConfig(path);
+  CHECK(rex::cvar::LastLoadConfigStatus() == "ok");
+
+  std::filesystem::remove(path);
+  rex::cvar::testing::ResetAllForTesting();
+  CHECK(rex::cvar::LastLoadConfigStatus().empty());
+}
+
+TEST_CASE("snapshots: diff reports only changed flags", "[cvar][save]") {
+  rex::cvar::testing::ResetAllForTesting();
+  auto before = rex::cvar::SnapshotValues();
+  REQUIRE(before.count("test_int32_flag") == 1);
+  REQUIRE(rex::cvar::DiffSnapshots(before, before).empty());
+  rex::cvar::SetFlagByName("test_int32_flag", "9");
+  auto changes = rex::cvar::DiffSnapshots(before, rex::cvar::SnapshotValues());
+  REQUIRE(changes.size() == 1);
+  REQUIRE(changes[0].name == "test_int32_flag");
+  REQUIRE(changes[0].old_value == "42");
+  REQUIRE(changes[0].new_value == "9");
+  rex::cvar::testing::ResetAllForTesting();
+}
+
+TEST_CASE("snapshots: a flag missing from the earlier snapshot is not a change", "[cvar][save]") {
+  // Flags can be registered after a snapshot was taken (key bindings are). They
+  // were created, not changed, and must not show up in a settings trail.
+  rex::cvar::testing::ResetAllForTesting();
+  auto after = rex::cvar::SnapshotValues();
+  auto before = after;
+  before.erase("test_int32_flag");
+  REQUIRE(rex::cvar::DiffSnapshots(before, after).empty());
 }

@@ -39,6 +39,17 @@
 REXCVAR_DEFINE_BOOL(ignore_thread_priorities, true, "Kernel",
                     "Ignores game-specified thread priorities");
 
+REXCVAR_DEFINE_BOOL(android_nice_gpu_threads, true, "Kernel",
+                    "Android: give the threads the runtime marks above-normal (GPU command "
+                    "processing, vsync) a nice value of -4 instead of asking for a real-time "
+                    "priority that Android refuses")
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+
+#if REX_PLATFORM_ANDROID
+// Nice value for threads created with the above-normal flag (0x20).
+static constexpr int kAndroidAboveNormalNice = -4;
+#endif
+
 REXCVAR_DEFINE_BOOL(ignore_thread_affinities, true, "Kernel",
                     "Ignores game-specified thread affinities");
 
@@ -441,6 +452,13 @@ X_STATUS XThread::Create() {
     // Set name immediately, if we have one.
     thread_->set_name(thread_name_);
 
+#if REX_PLATFORM_ANDROID
+    // Above-normal request (see the creation_flags check in Create below).
+    if ((creation_params_.creation_flags & 0x20) && REXCVAR_GET(android_nice_gpu_threads)) {
+      rex::thread::SetCurrentThreadNice(kAndroidAboveNormalNice, thread_name_);
+    }
+#endif
+
     PROFILE_THREAD_ENTER(thread_name_.c_str());
     PROFILE_THREAD_CREATED();
 
@@ -470,7 +488,17 @@ X_STATUS XThread::Create() {
   }
 
   if (creation_params_.creation_flags & 0x60) {
-    thread_->set_priority(creation_params_.creation_flags & 0x20 ? 1 : 0);
+    bool handled_by_nice = false;
+#if REX_PLATFORM_ANDROID
+    // 0x20 asks for above-normal. set_priority requests a real-time class that
+    // Android refuses ("set_priority: permission denied"), so there the thread
+    // sets a nice value on itself when it starts instead.
+    handled_by_nice =
+        (creation_params_.creation_flags & 0x20) && REXCVAR_GET(android_nice_gpu_threads);
+#endif
+    if (!handled_by_nice) {
+      thread_->set_priority(creation_params_.creation_flags & 0x20 ? 1 : 0);
+    }
   }
 
   // Assign the newly created thread to the logical processor, and also set up

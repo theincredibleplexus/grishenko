@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <ctime>
 
 #include <rex/audio/conversion.h>
 #include <rex/cvar.h>
@@ -30,7 +31,60 @@
 // path honours the same mute toggle.
 REXCVAR_DECLARE(bool, audio_mute);
 
+REXCVAR_DEFINE_BOOL(audio_health_log, true, "Audio",
+                    "Android: log a GEAUDIO health line every 10 seconds (dropouts, device "
+                    "underruns, queue depth, callback timing)");
+REXCVAR_DEFINE_BOOL(audio_adaptive_buffer, true, "Audio",
+                    "Android: give the sound device one more burst of buffer each time it "
+                    "reports an underrun, instead of staying at the smallest size");
+REXCVAR_DEFINE_BOOL(audio_underrun_fade, true, "Audio",
+                    "Android: fade out and back in around a dropout instead of cutting to "
+                    "silence, which is heard as a click");
+
 namespace rex::audio::android {
+
+namespace {
+
+// About 5 ms at 48 kHz: long enough to remove the click, short enough not to be
+// heard as a fade.
+constexpr uint32_t kUnderrunFadeFrames = 240;
+constexpr int64_t kHealthPeriodNs = 10LL * 1000 * 1000 * 1000;
+
+// Monotonic time. A vDSO read on Android: no system call, safe in the callback.
+int64_t MonotonicNs() {
+  timespec ts{};
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
+}
+
+void StoreMax(std::atomic<uint32_t>& target, uint32_t value) {
+  uint32_t seen = target.load(std::memory_order_relaxed);
+  while (value > seen &&
+         !target.compare_exchange_weak(seen, value, std::memory_order_relaxed)) {
+  }
+}
+
+void StoreMin(std::atomic<uint32_t>& target, uint32_t value) {
+  uint32_t seen = target.load(std::memory_order_relaxed);
+  while (value < seen &&
+         !target.compare_exchange_weak(seen, value, std::memory_order_relaxed)) {
+  }
+}
+
+const char* PerformanceModeName(aaudio_performance_mode_t mode) {
+  switch (mode) {
+    case AAUDIO_PERFORMANCE_MODE_LOW_LATENCY:
+      return "LOW_LATENCY";
+    case AAUDIO_PERFORMANCE_MODE_POWER_SAVING:
+      return "POWER_SAVING";
+    case AAUDIO_PERFORMANCE_MODE_NONE:
+      return "NONE";
+    default:
+      return "?";
+  }
+}
+
+}  // namespace
 
 AndroidAudioDriver::AndroidAudioDriver(memory::Memory* memory,
                                        rex::thread::Semaphore* semaphore)
@@ -43,6 +97,23 @@ bool AndroidAudioDriver::Initialize() {
     return true;
   }
   running_.store(true);
+
+  {
+    // One allocation for every frame buffer, kept until the driver is
+    // destroyed (see kPoolFrames in the header).
+    std::lock_guard<std::mutex> guard(frames_mutex_);
+    if (!pool_storage_) {
+      pool_storage_ = std::make_unique<float[]>(static_cast<size_t>(kPoolFrames) *
+                                                kMaxFrameSamples);
+      queue_head_ = 0;
+      queue_count_ = 0;
+      front_offset_ = 0;
+      unused_count_ = 0;
+      for (uint32_t i = 0; i < kPoolFrames; ++i) {
+        unused_[unused_count_++] = pool_storage_.get() + static_cast<size_t>(i) * kMaxFrameSamples;
+      }
+    }
+  }
 
   {
     std::lock_guard<std::mutex> guard(lifecycle_mutex_);
@@ -112,11 +183,56 @@ bool AndroidAudioDriver::OpenStream() {
   }
   frame_samples_ = kChannelSamples * device_channels_;
 
-  // Keep the device buffer to a couple of bursts for low latency.
+  // Start the device buffer at a couple of bursts for low latency. With
+  // audio_adaptive_buffer it grows from there if the device reports underruns
+  // (see NoteCallback).
   const int32_t burst = AAudioStream_getFramesPerBurst(stream_);
   if (burst > 0) {
     AAudioStream_setBufferSizeInFrames(stream_, burst * 2);
   }
+
+  // A fresh stream starts clean: nothing left over from a previous device
+  // (which may have had a different channel count), no half-finished fade, and
+  // buffer tuning from the beginning. No callback is running at this point --
+  // the old stream is closed and this one has not been started.
+  uint32_t dropped = 0;
+  {
+    std::lock_guard<std::mutex> guard(frames_mutex_);
+    dropped = DropQueuedLocked();
+  }
+  fader_.Reset(device_channels_, kUnderrunFadeFrames);
+  primed_ = false;
+  pacer_.Reset();
+  // Each dropped frame cost the guest a credit that playing it would have
+  // returned. Hand them back, or the guest's cushion of queued frames stays
+  // that much thinner after every change of output device.
+  pacer_.OnDropped(dropped, [this] { semaphore_->Release(1, nullptr); });
+  if (dropped > 0) {
+    REXAPU_INFO("GEAUDIO stream: dropped {} queued frame(s) for the new stream", dropped);
+  }
+  last_cb_ns_ = 0;
+  xruns_seen_ = 0;
+  xrun_check_frames_ = 0;
+  xruns_now_.store(0, std::memory_order_relaxed);
+  cb_count_.store(0, std::memory_order_relaxed);
+  cb_empty_.store(0, std::memory_order_relaxed);
+  gap_frames_.store(0, std::memory_order_relaxed);
+  queue_min_.store(UINT32_MAX, std::memory_order_relaxed);
+  cb_gap_max_us_.store(0, std::memory_order_relaxed);
+  cb_dur_max_us_.store(0, std::memory_order_relaxed);
+
+  const bool exclusive = AAudioStream_getSharingMode(stream_) == AAUDIO_SHARING_MODE_EXCLUSIVE;
+  const int32_t buffer_frames = AAudioStream_getBufferSizeInFrames(stream_);
+  const int32_t buffer_capacity = AAudioStream_getBufferCapacityInFrames(stream_);
+  burst_.store(burst, std::memory_order_relaxed);
+  buffer_frames_.store(buffer_frames, std::memory_order_relaxed);
+  buffer_capacity_.store(buffer_capacity, std::memory_order_relaxed);
+  exclusive_.store(exclusive, std::memory_order_relaxed);
+  REXAPU_INFO("GEAUDIO stream: share={} perf={} rate={} ch={} burst={} buf={} cap={}",
+              exclusive ? "EXCLUSIVE" : "SHARED",
+              PerformanceModeName(AAudioStream_getPerformanceMode(stream_)),
+              AAudioStream_getSampleRate(stream_), device_channels_, burst, buffer_frames,
+              buffer_capacity);
 
   result = AAudioStream_requestStart(stream_);
   if (result != AAUDIO_OK) {
@@ -138,33 +254,47 @@ void AndroidAudioDriver::CloseStream() {
   }
 }
 
-int32_t AndroidAudioDriver::DataCallback(AAudioStream* /*stream*/, void* user_data,
+int32_t AndroidAudioDriver::DataCallback(AAudioStream* stream, void* user_data,
                                          void* audio_data, int32_t num_frames) {
   auto* self = static_cast<AndroidAudioDriver*>(user_data);
+  const int64_t entered_ns = MonotonicNs();
   float* out = static_cast<float*>(audio_data);
-  const size_t need =
-      static_cast<size_t>(num_frames) * static_cast<size_t>(self->device_channels_);
+  const size_t channels = self->device_channels_;
+  const size_t need = static_cast<size_t>(num_frames) * channels;
 
   size_t filled = 0;
+  uint32_t queue_depth = 0;
   {
     std::unique_lock<std::mutex> guard(self->frames_mutex_);
-    while (filled < need && !self->frames_queued_.empty()) {
-      float* front = self->frames_queued_.front();
-      const size_t avail = self->frame_samples_ - self->front_offset_;
+    queue_depth = self->queue_count_;
+    while (filled < need && self->queue_count_ > 0) {
+      float* front = self->queued_[self->queue_head_];
+      const size_t avail =
+          self->front_offset_ < self->frame_samples_ ? self->frame_samples_ - self->front_offset_ : 0;
       const size_t take = std::min(avail, need - filled);
       std::memcpy(out + filled, front + self->front_offset_, take * sizeof(float));
       filled += take;
       self->front_offset_ += take;
       if (self->front_offset_ >= self->frame_samples_) {
-        self->frames_queued_.pop();
-        self->frames_unused_.push(front);
+        self->queue_head_ = (self->queue_head_ + 1) % kPoolFrames;
+        --self->queue_count_;
+        if (self->unused_count_ < kPoolFrames) {
+          self->unused_[self->unused_count_++] = front;
+        }
         self->front_offset_ = 0;
       }
     }
   }
 
-  // Underrun (or startup): fill the remainder with silence.
-  if (filled < need) {
+  // Underrun (or startup): there is no audio for the rest of this buffer.
+  const size_t filled_frames = channels ? filled / channels : 0;
+  const size_t gap_frames = static_cast<size_t>(num_frames) - filled_frames;
+  if (REXCVAR_GET(audio_underrun_fade)) {
+    // Ramp to silence from the last frame played, and ramp back in when audio
+    // returns, instead of a hard cut that is heard as a click.
+    self->fader_.ProcessAudio(out, filled_frames);
+    self->fader_.FillGap(out + filled, gap_frames);
+  } else if (filled < need) {
     std::memset(out + filled, 0, (need - filled) * sizeof(float));
   }
 
@@ -172,17 +302,117 @@ int32_t AndroidAudioDriver::DataCallback(AAudioStream* /*stream*/, void* user_da
   // device. Clocked off the hardware, so it both paces and primes the guest.
   self->PaceFromConsumed(num_frames);
 
+  if (filled_frames > 0) {
+    self->primed_ = true;
+  }
+  self->NoteCallback(stream, num_frames, queue_depth, self->primed_ ? gap_frames : 0, entered_ns);
+
   return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
 
-void AndroidAudioDriver::PaceFromConsumed(int32_t frames_consumed) {
-  pacing_accumulator_ += frames_consumed;
-  while (pacing_accumulator_ >= static_cast<int64_t>(kChannelSamples)) {
-    pacing_accumulator_ -= static_cast<int64_t>(kChannelSamples);
-    // Release returns false when the buffer is already full (max reached);
-    // that simply means "don't ask the guest for more right now" - ignore it.
-    semaphore_->Release(1, nullptr);
+void AndroidAudioDriver::NoteCallback(AAudioStream* stream, int32_t num_frames,
+                                      uint32_t queue_depth, size_t gap_frames,
+                                      int64_t entered_ns) {
+  // Realtime thread: atomics and AAudio's callback-safe calls only. No
+  // logging, no allocation, no locks.
+  cb_count_.fetch_add(1, std::memory_order_relaxed);
+  if (gap_frames > 0) {
+    cb_empty_.fetch_add(1, std::memory_order_relaxed);
+    gap_frames_.fetch_add(gap_frames, std::memory_order_relaxed);
   }
+  StoreMin(queue_min_, queue_depth);
+  if (last_cb_ns_ != 0 && entered_ns > last_cb_ns_) {
+    StoreMax(cb_gap_max_us_, static_cast<uint32_t>(
+                                 std::min<int64_t>((entered_ns - last_cb_ns_) / 1000, UINT32_MAX)));
+  }
+  last_cb_ns_ = entered_ns;
+
+  // About ten times a second: has the device itself run dry since last time?
+  // (This is separate from our own queue running empty, counted above.)
+  xrun_check_frames_ += num_frames;
+  if (xrun_check_frames_ >= static_cast<int32_t>(kFrameFrequency / 10)) {
+    xrun_check_frames_ = 0;
+    const bool adaptive = REXCVAR_GET(audio_adaptive_buffer);
+    if (adaptive || REXCVAR_GET(audio_health_log)) {
+      const int32_t xruns = AAudioStream_getXRunCount(stream);
+      xruns_now_.store(xruns, std::memory_order_relaxed);
+      if (adaptive) {
+        const int32_t current = buffer_frames_.load(std::memory_order_relaxed);
+        const int32_t next = NextDeviceBufferFrames(
+            current, burst_.load(std::memory_order_relaxed),
+            buffer_capacity_.load(std::memory_order_relaxed), xruns, xruns_seen_);
+        if (next != current) {
+          const int32_t applied = AAudioStream_setBufferSizeInFrames(stream, next);
+          if (applied > 0) {
+            buffer_frames_.store(applied, std::memory_order_relaxed);
+          }
+        }
+      }
+      xruns_seen_ = xruns;
+    }
+  }
+
+  const int64_t left_ns = MonotonicNs();
+  if (left_ns > entered_ns) {
+    StoreMax(cb_dur_max_us_,
+             static_cast<uint32_t>(std::min<int64_t>((left_ns - entered_ns) / 1000, UINT32_MAX)));
+  }
+}
+
+void AndroidAudioDriver::MaybeLogHealth() {
+  if (!REXCVAR_GET(audio_health_log)) {
+    return;
+  }
+  const int64_t now_ns = MonotonicNs();
+  if (last_health_ns_ == 0) {
+    last_health_ns_ = now_ns;
+    return;
+  }
+  if (now_ns - last_health_ns_ < kHealthPeriodNs) {
+    return;
+  }
+  last_health_ns_ = now_ns;
+
+  AudioHealthSnapshot snapshot;
+  snapshot.callbacks = cb_count_.exchange(0, std::memory_order_relaxed);
+  snapshot.empty_callbacks = cb_empty_.exchange(0, std::memory_order_relaxed);
+  snapshot.gap_frames = gap_frames_.exchange(0, std::memory_order_relaxed);
+  const uint32_t queue_min = queue_min_.exchange(UINT32_MAX, std::memory_order_relaxed);
+  snapshot.queue_min = queue_min == UINT32_MAX ? 0 : queue_min;
+  snapshot.callback_gap_max_us = cb_gap_max_us_.exchange(0, std::memory_order_relaxed);
+  snapshot.callback_dur_max_us = cb_dur_max_us_.exchange(0, std::memory_order_relaxed);
+  snapshot.xruns = xruns_now_.load(std::memory_order_relaxed);
+  snapshot.buffer_frames = buffer_frames_.load(std::memory_order_relaxed);
+  snapshot.buffer_capacity = buffer_capacity_.load(std::memory_order_relaxed);
+  snapshot.burst = burst_.load(std::memory_order_relaxed);
+  snapshot.exclusive = exclusive_.load(std::memory_order_relaxed);
+  REXAPU_INFO("{}", FormatAudioHealthLine(snapshot, kFrameFrequency));
+
+  const uint32_t exhausted = pool_exhausted_.exchange(0, std::memory_order_relaxed);
+  if (exhausted > 0) {
+    REXAPU_WARN("GEAUDIO pool exhausted n={} (frames dropped: no free buffer)", exhausted);
+  }
+}
+
+uint32_t AndroidAudioDriver::DropQueuedLocked() {
+  const uint32_t dropped = queue_count_;
+  while (queue_count_ > 0) {
+    float* frame = queued_[queue_head_];
+    queue_head_ = (queue_head_ + 1) % kPoolFrames;
+    --queue_count_;
+    if (unused_count_ < kPoolFrames) {
+      unused_[unused_count_++] = frame;
+    }
+  }
+  queue_head_ = 0;
+  front_offset_ = 0;
+  return dropped;
+}
+
+void AndroidAudioDriver::PaceFromConsumed(int32_t frames_consumed) {
+  // Release returns false when the buffer is already full (max reached);
+  // that simply means "don't ask the guest for more right now" - ignore it.
+  pacer_.OnConsumed(frames_consumed, [this] { semaphore_->Release(1, nullptr); });
 }
 
 void AndroidAudioDriver::ErrorCallback(AAudioStream* stream, void* user_data,
@@ -268,15 +498,21 @@ void AndroidAudioDriver::SubmitFrame(uint32_t frame_ptr) {
 
   const auto input_frame = memory_->TranslateVirtual<float*>(frame_ptr);
 
-  float* output_frame;
+  MaybeLogHealth();
+
+  float* output_frame = nullptr;
   {
     std::unique_lock<std::mutex> guard(frames_mutex_);
-    if (frames_unused_.empty()) {
-      output_frame = new float[kMaxFrameSamples];
-    } else {
-      output_frame = frames_unused_.top();
-      frames_unused_.pop();
+    if (unused_count_ > 0) {
+      output_frame = unused_[--unused_count_];
     }
+  }
+  if (!output_frame) {
+    // Every buffer is queued or in use. The semaphore keeps the guest well
+    // below the pool size, so this means something upstream is wrong; drop
+    // the frame rather than allocate, and report it with the health line.
+    pool_exhausted_.fetch_add(1, std::memory_order_relaxed);
+    return;
   }
 
   // Convert the guest's sequential big-endian 6-channel frame to the device's
@@ -303,13 +539,18 @@ void AndroidAudioDriver::SubmitFrame(uint32_t frame_ptr) {
   static uint32_t submit_count = 0;
   if (submit_count < 10) {
     REXAPU_DEBUG("AndroidAudioDriver::SubmitFrame: frame_ptr={:08X} queued_count={}",
-                 frame_ptr, frames_queued_.size() + 1);
+                 frame_ptr, queue_count_ + 1);
     submit_count++;
   }
 
   {
     std::unique_lock<std::mutex> guard(frames_mutex_);
-    frames_queued_.push(output_frame);
+    if (queue_count_ < kPoolFrames) {
+      queued_[(queue_head_ + queue_count_) % kPoolFrames] = output_frame;
+      ++queue_count_;
+    } else if (unused_count_ < kPoolFrames) {
+      unused_[unused_count_++] = output_frame;  // cannot happen: fewer buffers than slots
+    }
   }
 }
 
@@ -333,15 +574,10 @@ void AndroidAudioDriver::Shutdown() {
     pacing_thread_.join();
   }
 
+  // The frame buffers themselves live until the driver is destroyed, so a
+  // frame still being converted on the submit thread stays valid.
   std::lock_guard<std::mutex> guard(frames_mutex_);
-  while (!frames_unused_.empty()) {
-    delete[] frames_unused_.top();
-    frames_unused_.pop();
-  }
-  while (!frames_queued_.empty()) {
-    delete[] frames_queued_.front();
-    frames_queued_.pop();
-  }
+  DropQueuedLocked();
 }
 
 }  // namespace rex::audio::android

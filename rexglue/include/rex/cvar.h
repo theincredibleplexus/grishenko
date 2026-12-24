@@ -91,6 +91,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -109,6 +110,51 @@ void ApplyEnvironment();
 void FinalizeInit();
 bool IsFinalized();
 void SaveConfig(const std::filesystem::path& config_path);
+
+/// Number of flags the most recent LoadConfig applied. 0 when the file was
+/// missing or could not be parsed.
+size_t LastLoadConfigCount();
+
+/// What the most recent LoadConfig found: "missing" when there was no file,
+/// "ok" when it was read, or "unreadable: <reason> (line N, column M)" when it
+/// could not be parsed -- every flag then keeps the value it had. One line, no
+/// line breaks. Empty before the first LoadConfig.
+std::string LastLoadConfigStatus();
+
+//=============================================================================
+// Save baseline and session overrides
+//=============================================================================
+//
+// By default SaveConfig writes every flag that differs from its compiled
+// default. An app that forces some flags at boot (per-platform defaults) would
+// then freeze those forced values into the user's file on the first save.
+//
+// MarkSaveBaseline() changes the reference: from then on a flag is written
+// only when it differs from the value it held when the baseline was marked.
+// Call it after the app's forced defaults and before LoadConfig.
+//
+// A session override sets a flag for this run only. SaveConfig writes the value
+// the flag held just before it was first overridden, never the override.
+
+void MarkSaveBaseline();
+bool HasSaveBaseline();
+bool SetSessionOverride(std::string_view name, std::string_view value);
+std::vector<std::string> ListSessionOverrides();
+
+/// What SaveConfig writes. Identical to SerializeToTOML() when no baseline is
+/// marked and no session override is active.
+std::string SerializeForSave();
+
+struct ValueChange {
+  std::string name;
+  std::string old_value;
+  std::string new_value;
+};
+/// Current value of every flag, by name.
+std::map<std::string, std::string> SnapshotValues();
+/// Flags present in both snapshots whose value differs, ordered by name.
+std::vector<ValueChange> DiffSnapshots(const std::map<std::string, std::string>& before,
+                                       const std::map<std::string, std::string>& after);
 
 //=============================================================================
 // Flag Registry

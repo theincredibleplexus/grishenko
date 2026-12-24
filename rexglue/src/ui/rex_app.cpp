@@ -137,9 +137,10 @@ bool ReXApp::SetupEnvironment() {
   config_path_ = path_config.config_path;
   resolved_defaults_ = std::move(path_config);
 
-  // Load config FIRST so log cvars have final values
-  if (std::filesystem::exists(config_path_))
-    rex::cvar::LoadConfig(config_path_);
+  // Load config FIRST so log cvars have final values. Called even when there
+  // is no file (LoadConfig copes with that), so cvar::LastLoadConfigStatus()
+  // can tell "no file" from "never looked".
+  rex::cvar::LoadConfig(config_path_);
 
   // Late-phase logging
   std::string log_file_cvar = REXCVAR_GET(log_file);

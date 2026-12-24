@@ -15,6 +15,7 @@
 #include <iomanip>
 #include <limits>
 #include <locale>
+#include <map>
 #include <mutex>
 #include <sstream>
 #include <unordered_map>
@@ -66,6 +67,56 @@ bool g_finalized = false;
 bool g_lifecycle_override = false;
 std::mutex g_mutex;
 
+// Save baseline / session overrides / load count. Guarded by the registry mutex.
+bool g_has_save_baseline = false;
+size_t g_last_load_count = 0;
+std::string g_last_load_status;
+
+std::unordered_map<std::string, std::string>& GetSaveBaselineStorage() {
+  static std::unordered_map<std::string, std::string> baseline;
+  return baseline;
+}
+
+// name -> value held just before the first override. Ordered so listings are stable.
+std::map<std::string, std::string>& GetSessionOverrideStorage() {
+  static std::map<std::string, std::string> overrides;
+  return overrides;
+}
+
+std::string EscapeTomlBasicString(const std::string& value) {
+  std::string out;
+  out.reserve(value.size() + 8);
+  for (unsigned char c : value) {
+    switch (c) {
+      case '\\':
+        out += "\\\\";
+        break;
+      case '"':
+        out += "\\\"";
+        break;
+      case '\n':
+        out += "\\n";
+        break;
+      case '\r':
+        out += "\\r";
+        break;
+      case '\t':
+        out += "\\t";
+        break;
+      default:
+        if (c < 0x20 || c == 0x7F) {
+          static const char* kHex = "0123456789ABCDEF";
+          out += "\\u00";
+          out += kHex[c >> 4];
+          out += kHex[c & 0xF];
+        } else {
+          out += static_cast<char>(c);
+        }
+    }
+  }
+  return out;
+}
+
 // Recursive: FlagRegistrar chain methods re-enter; change callbacks invoked
 // from SetFlagByName must not mutate the registry.
 std::recursive_mutex& GetRegistryMutex() {
@@ -116,6 +167,7 @@ void ApplyTomlTable(const toml::table& table, const std::string& prefix) {
       }
 
       if (SetFlagByName(full_key, value_str)) {
+        ++g_last_load_count;
         REXLOG_DEBUG("Config: {} = {}", full_key, value_str);
       } else {
         REXLOG_WARN("Config: unknown cvar '{}'", full_key);
@@ -528,8 +580,17 @@ std::vector<std::string> Init(int argc, char** argv) {
 }
 
 void LoadConfig(const std::filesystem::path& config_path) {
+  auto set_status = [](std::string status) {
+    std::lock_guard lock(GetRegistryMutex());
+    g_last_load_status = std::move(status);
+  };
+  {
+    std::lock_guard lock(GetRegistryMutex());
+    g_last_load_count = 0;
+  }
   if (!std::filesystem::exists(config_path)) {
     REXLOG_DEBUG("Config file not found: {}", config_path.string());
+    set_status("missing");
     return;
   }
 
@@ -537,8 +598,17 @@ void LoadConfig(const std::filesystem::path& config_path) {
     auto config = toml::parse_file(config_path.string());
     ApplyTomlTable(config, "");
     REXLOG_INFO("Loaded config from {}", config_path.string());
+    set_status("ok");
   } catch (const toml::parse_error& err) {
     REXLOG_ERROR("Failed to parse config {}: {}", config_path.string(), err.what());
+    // Kept for the caller: this usually runs before the log file is open, so
+    // the line above reaches nobody (see LastLoadConfigStatus).
+    std::string reason(err.description());
+    for (char& c : reason) {
+      if (c == '\n' || c == '\r') c = ' ';
+    }
+    set_status("unreadable: " + reason + " (line " + std::to_string(err.source().begin.line) +
+               ", column " + std::to_string(err.source().begin.column) + ")");
   }
 }
 
@@ -572,8 +642,166 @@ bool IsFinalized() {
   return g_finalized;
 }
 
+size_t LastLoadConfigCount() {
+  std::lock_guard lock(GetRegistryMutex());
+  return g_last_load_count;
+}
+
+std::string LastLoadConfigStatus() {
+  std::lock_guard lock(GetRegistryMutex());
+  return g_last_load_status;
+}
+
+void MarkSaveBaseline() {
+  std::lock_guard lock(GetRegistryMutex());
+  auto& baseline = GetSaveBaselineStorage();
+  baseline.clear();
+  for (const auto& entry : GetRegistryStorage()) {
+    baseline[entry.name] = entry.getter();
+  }
+  g_has_save_baseline = true;
+}
+
+bool HasSaveBaseline() {
+  std::lock_guard lock(GetRegistryMutex());
+  return g_has_save_baseline;
+}
+
+bool SetSessionOverride(std::string_view name, std::string_view value) {
+  std::lock_guard lock(GetRegistryMutex());
+  std::string key(name);
+  auto it = GetRegistryIndex().find(key);
+  if (it == GetRegistryIndex().end()) {
+    return false;
+  }
+  auto& overrides = GetSessionOverrideStorage();
+  const bool first_override = overrides.find(key) == overrides.end();
+  if (first_override) {
+    overrides[key] = GetRegistryStorage()[it->second].getter();
+  }
+  if (!SetFlagByName(name, value)) {
+    if (first_override) {
+      overrides.erase(key);
+    }
+    return false;
+  }
+  return true;
+}
+
+std::vector<std::string> ListSessionOverrides() {
+  std::lock_guard lock(GetRegistryMutex());
+  std::vector<std::string> names;
+  for (const auto& [name, saved] : GetSessionOverrideStorage()) {
+    (void)saved;
+    names.push_back(name);
+  }
+  return names;
+}
+
+std::string SerializeForSave() {
+  std::lock_guard lock(GetRegistryMutex());
+  const auto& overrides = GetSessionOverrideStorage();
+  if (!g_has_save_baseline && overrides.empty()) {
+    return SerializeToTOML();
+  }
+  const auto& baseline = GetSaveBaselineStorage();
+  std::string result;
+  for (const auto& entry : GetRegistryStorage()) {
+    // The value to persist: what the flag held before any session override.
+    auto over = overrides.find(entry.name);
+    const std::string value = over != overrides.end() ? over->second : entry.getter();
+    // The value to compare against: the baseline if one is marked.
+    const std::string* reference = &entry.default_value;
+    if (g_has_save_baseline) {
+      auto base = baseline.find(entry.name);
+      if (base != baseline.end()) {
+        reference = &base->second;
+      }
+    }
+    if (value == *reference) {
+      continue;
+    }
+    if (entry.type == FlagType::String) {
+      result += entry.name + " = \"" +
+                (g_has_save_baseline ? EscapeTomlBasicString(value) : value) + "\"\n";
+    } else {
+      result += entry.name + " = " + value + "\n";
+    }
+  }
+  return result;
+}
+
+std::map<std::string, std::string> SnapshotValues() {
+  std::lock_guard lock(GetRegistryMutex());
+  std::map<std::string, std::string> values;
+  for (const auto& entry : GetRegistryStorage()) {
+    values[entry.name] = entry.getter();
+  }
+  return values;
+}
+
+std::vector<ValueChange> DiffSnapshots(const std::map<std::string, std::string>& before,
+                                       const std::map<std::string, std::string>& after) {
+  std::vector<ValueChange> changes;
+  for (const auto& [name, new_value] : after) {
+    // A flag absent from `before` was registered in between: created, not changed.
+    auto it = before.find(name);
+    if (it != before.end() && it->second != new_value) {
+      changes.push_back({name, it->second, new_value});
+    }
+  }
+  return changes;
+}
+
+namespace {
+
+// Baseline saves always write the file (an empty one means "nothing changed",
+// and replaces whatever stale file was there) and go through a temp file so a
+// crash mid-write cannot leave a half-written config behind.
+void SaveConfigAtomic(const std::filesystem::path& config_path, const std::string& content) {
+  std::filesystem::path tmp_path = config_path;
+  tmp_path += ".tmp";
+  try {
+    std::error_code ec;
+    if (config_path.has_parent_path()) {
+      std::filesystem::create_directories(config_path.parent_path(), ec);
+    }
+    {
+      std::ofstream file(tmp_path, std::ios::binary | std::ios::trunc);
+      if (!file) {
+        REXLOG_ERROR("SaveConfig: failed to open {}", tmp_path.string());
+        return;
+      }
+      file << "# Auto-generated cvar configuration\n";
+      file << content;
+      file.flush();
+      if (!file) {
+        REXLOG_ERROR("SaveConfig: failed to write {}", tmp_path.string());
+        file.close();
+        std::filesystem::remove(tmp_path, ec);
+        return;
+      }
+    }
+    std::filesystem::rename(tmp_path, config_path, ec);
+    if (ec) {
+      REXLOG_ERROR("SaveConfig: failed to replace {}: {}", config_path.string(), ec.message());
+      std::filesystem::remove(tmp_path, ec);
+      return;
+    }
+    REXLOG_INFO("Saved config to {}", config_path.string());
+  } catch (const std::exception& e) {
+    REXLOG_ERROR("SaveConfig: {}", e.what());
+  }
+}
+
+}  // namespace
+
 void SaveConfig(const std::filesystem::path& config_path) {
-  std::string content = SerializeToTOML();
+  std::string content = SerializeForSave();
+  if (HasSaveBaseline()) {
+    SaveConfigAtomic(config_path, content);
+    return;
+  }
   if (content.empty()) {
     REXLOG_DEBUG("SaveConfig: no modified flags to save");
     return;
@@ -607,6 +835,12 @@ void ResetAllForTesting() {
   ResetAllToDefaults();
   ClearPendingRestartFlags();
   g_finalized = false;
+  std::lock_guard lock(GetRegistryMutex());
+  g_has_save_baseline = false;
+  g_last_load_count = 0;
+  g_last_load_status.clear();
+  GetSaveBaselineStorage().clear();
+  GetSessionOverrideStorage().clear();
 }
 
 }  // namespace testing

@@ -105,6 +105,22 @@ void set_current_thread_id(uint32_t id);
 // Sets the current thread name.
 void set_current_thread_name(const std::string_view name);
 
+// Sets the calling thread's "nice" value (lower = more CPU time when threads
+// compete; -20..19) and logs one "GETHREAD nice" line with the outcome. `label`
+// only names the thread in that line.
+//
+// Android only. Thread::set_priority asks for a real-time scheduling class,
+// which Android refuses for ordinary apps, so priorities there were silently
+// never applied; nice values are what Android does let an app set for its own
+// threads. On every other platform this does nothing and returns false.
+#if REX_PLATFORM_ANDROID
+bool SetCurrentThreadNice(int nice, std::string_view label);
+#else
+inline bool SetCurrentThreadNice(int /*nice*/, std::string_view /*label*/) {
+  return false;
+}
+#endif
+
 // Yields the current thread to the scheduler. Maybe.
 void MaybeYield();
 
