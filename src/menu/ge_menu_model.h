@@ -64,7 +64,7 @@ struct Option {
 struct Row {
   const char* id = "";     // unique within the menu, e.g. "picture.resolution"
   const char* label = "";  // drawn in the display font: letters, digits, space, * and + only
-  const char* note = "";   // shown for the selected row, in the typewriter font
+  const char* note = "";   // what the row does, in a sentence. No longer drawn (the view says why)
   RowKind kind = RowKind::kAction;
   uint8_t show = kAll;
   bool restart = false;   // takes effect after a restart

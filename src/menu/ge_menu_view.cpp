@@ -714,10 +714,12 @@ void DrawMenu(ImDrawList* dl, const Menu& menu, const Metrics& metrics, const Fo
   if (menu.mode() == Menu::Mode::kList) {
     DrawList(pen, menu);
   }
+  // Under the rows: only a short message about something just done ("Look
+  // saved."), which nothing else on the page would show. The selected row's
+  // explanation (its note) is deliberately not drawn on any page; the owner
+  // asked for those lines to go.
   if (!state.flash.empty()) {
     DrawNote(pen, state.flash, true);
-  } else if (menu.selected() >= 0 && menu.selected() < static_cast<int>(rows.size())) {
-    DrawNote(pen, rows[static_cast<size_t>(menu.selected())].note, false);
   }
   DrawHintBar(pen, menu, state);
 }
