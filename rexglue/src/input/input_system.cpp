@@ -34,7 +34,12 @@ namespace rex::input {
 
 namespace {
 std::atomic<GetStateOverride> g_get_state_override{nullptr};
+std::atomic<VibrationFilter> g_vibration_filter{nullptr};
 }  // namespace
+
+void SetVibrationFilter(VibrationFilter fn) {
+  g_vibration_filter.store(fn, std::memory_order_release);
+}
 
 void SetGetStateOverride(GetStateOverride fn) {
   g_get_state_override.store(fn, std::memory_order_release);
@@ -156,6 +161,17 @@ X_RESULT InputSystem::GetState(uint32_t user_index, X_INPUT_STATE* out_state) {
 
 X_RESULT InputSystem::SetState(uint32_t user_index, X_INPUT_VIBRATION* vibration) {
   SCOPE_profile_cpu_f("hid");
+
+  // The filter works on a copy: the caller's is the guest's own memory.
+  X_INPUT_VIBRATION filtered{};
+  VibrationFilter filter = g_vibration_filter.load(std::memory_order_acquire);
+  if (filter && vibration) {
+    filtered = *vibration;
+    if (filter(user_index, &filtered)) {
+      return X_ERROR_SUCCESS;
+    }
+    vibration = &filtered;
+  }
 
   bool any_connected = false;
   for (auto& driver : drivers_) {

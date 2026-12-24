@@ -31,6 +31,15 @@ namespace rex::input {
 using GetStateOverride = bool (*)(uint32_t user_index, X_INPUT_STATE* state);
 void SetGetStateOverride(GetStateOverride fn);
 
+// Called with every rumble request before a controller gets it, on the
+// thread that asked. It is handed a copy to change as it likes (turn it down,
+// turn it off); what the caller holds is left alone. Returning true means the
+// game has made the rumble itself, by some means of its own: the controllers
+// are then not asked, and the request counts as done. Null by default; set
+// from the game at startup.
+using VibrationFilter = bool (*)(uint32_t user_index, X_INPUT_VIBRATION* vibration);
+void SetVibrationFilter(VibrationFilter fn);
+
 class InputSystem : public system::IInputSystem {
  public:
   explicit InputSystem(rex::ui::Window* window);

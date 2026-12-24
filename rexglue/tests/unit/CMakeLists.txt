@@ -22,6 +22,7 @@ add_executable(unit_tests
     rexglue/ui_test.cpp
     ui/android_back_test.cpp
     ui/touch_tap_latch_test.cpp
+    input/vibration_filter_test.cpp
 )
 
 target_sources(unit_tests PRIVATE
