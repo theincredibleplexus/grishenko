@@ -70,6 +70,8 @@ class GeMenuDialog : public rex::ui::ImGuiDialog {
     std::function<std::vector<int>()> refresh_rates;
     // Whether a second screen is connected.
     std::function<bool()> has_second_screen;
+    // Whether the device has a gyroscope the game can read.
+    std::function<bool()> has_gyro;
     // true as the menu opens, false as it closes.
     std::function<void(bool)> menu_visible;
   };

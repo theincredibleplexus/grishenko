@@ -42,6 +42,10 @@ struct Size {
 };
 Size ScreenSize();
 
+// How the picture is turned on the screen, in quarter turns (Android's
+// Surface.ROTATION_0 to ROTATION_270); 0 if it cannot be read. Any thread.
+int ScreenRotation();
+
 // Closes the game and opens the setup screen to choose the game folder again.
 // Does not return when it works: the shell ends the process once the setup
 // screen is on its way.
@@ -74,6 +78,7 @@ struct Size {
   int height = 0;
 };
 inline Size ScreenSize() { return {}; }
+inline int ScreenRotation() { return 0; }
 inline void RequestChangeFolder() {}
 
 #endif

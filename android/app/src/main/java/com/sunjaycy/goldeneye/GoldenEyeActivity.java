@@ -364,6 +364,20 @@ public class GoldenEyeActivity extends NativeActivity {
         runOnUiThread(this::updateTouchControls);
     }
 
+    /**
+     * How the picture is turned on the screen, in quarter turns
+     * (Surface.ROTATION_0 to ROTATION_270). Called from native code
+     * (ge::shell::ScreenRotation) by the thread that reads the gyroscope: the
+     * gyroscope's axes are the panel's, not the picture's.
+     */
+    public int screenRotation() {
+        try {
+            return getWindowManager().getDefaultDisplay().getRotation();
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
     private Rumble rumble;              // main thread only
     private RumbleMotors rumbleMotors;  // main thread only
     private boolean rumbleSeen;

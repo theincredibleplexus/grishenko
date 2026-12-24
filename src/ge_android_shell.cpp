@@ -126,6 +126,15 @@ Size ScreenSize() {
   return {values[0], values[1]};
 }
 
+int ScreenRotation() {
+  ActivityCall call("screen rotation", "screenRotation", "()I");
+  if (!call.ready()) {
+    return 0;
+  }
+  const jint quarters = call.env()->CallIntMethod(call.activity(), call.method());
+  return quarters >= 0 && quarters <= 3 ? static_cast<int>(quarters) : 0;
+}
+
 void RequestChangeFolder() {
   REXKRNL_INFO("GESHELL asking for the setup screen (change game folder)");
   // The shell ends the process; get the log, and the settings trail just

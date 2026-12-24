@@ -27,13 +27,14 @@ enum class RowKind : uint8_t {
   kText,     // typed text
 };
 
-// Where a row is shown. kSecondScreen is an extra condition on top of the
-// platform bits.
+// Where a row is shown. kSecondScreen and kGyro are extra conditions on top
+// of the platform bits.
 enum Show : uint8_t {
   kDesktop = 1,
   kAndroid = 2,
   kAll = kDesktop | kAndroid,
   kSecondScreen = 4,
+  kGyro = 8,  // the device has a gyroscope the game can read
 };
 
 enum class ActionId : uint8_t {
@@ -102,6 +103,7 @@ struct Layout {
 struct Env {
   bool android = false;
   bool second_screen = false;
+  bool gyro = false;
   std::vector<int> refresh_rates;           // Hz the screen offers, ascending; empty if unknown
   std::vector<std::string> picture_styles;  // ready-made looks; index 0 turns the adjustments off
   // Settings this build of the game does not have. A row that needs one would

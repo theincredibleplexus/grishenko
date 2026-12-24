@@ -180,6 +180,12 @@ constexpr Option kRumbleWith[] = {
     {"THIS DEVICE", {{"ge_rumble_with", "device"}}},
 };
 
+constexpr Option kGyroWhen[] = {
+    {"OFF", {{"ge_gyro_aim", "off"}}},
+    {"ALWAYS", {{"ge_gyro_aim", "always"}}},
+    {"WHILE AIMING", {{"ge_gyro_aim", "aiming"}}},
+};
+
 constexpr Option kTouchLook[] = {
     {"STICK", {{"ge_touch_look_mode", "stick"}}},
     {"SWIPE", {{"ge_touch_look_mode", "swipe"}}},
@@ -263,6 +269,8 @@ constexpr Row kControlsRows[] = {
             "How the two sticks feel: speed, curve, dead zone."),
     SubPage("controls.rumble_open", "RUMBLE", "controls.rumble",
             "The shake of a shot or a hit: on or off, how strong, and what shakes."),
+    SubPage("controls.gyro_open", "GYRO AIMING", "controls.gyro",
+            "Aim by turning the device itself.", kAndroid | kGyro),
     Toggle("controls.wheel", "HOLD Y FOR WEAPON WHEEL", "ge_weapon_wheel",
            "Hold the weapon button to see what you carry, point with the left stick and let go. "
            "A quick press still gives the next weapon."),
@@ -322,6 +330,18 @@ constexpr Row kRumbleRows[] = {
     Choice("controls.rumble.with", "RUMBLE WITH", "ge_rumble_with", kRumbleWith,
            "Automatic uses the controller's own motors if it has them, else this device's.",
            kAndroid),
+};
+
+constexpr Row kGyroRows[] = {
+    Choice("controls.gyro.when", "GYRO AIMING", "ge_gyro_aim", kGyroWhen,
+           "Turn the device to aim: all the time, or only while the aim button is held.",
+           kAndroid | kGyro),
+    Slider("controls.gyro.speed", "SPEED", "ge_gyro_speed", 0.2, 4, 0.1, 1,
+           "1.0 turns the view as far as you turn the device.", kAndroid | kGyro),
+    Toggle("controls.gyro.invert_turn", "INVERT TURN", "ge_gyro_invert_turn",
+           "Swaps left and right.", kAndroid | kGyro),
+    Toggle("controls.gyro.invert_tilt", "INVERT TILT", "ge_gyro_invert_tilt",
+           "Swaps up and down.", kAndroid | kGyro),
 };
 
 constexpr Row kTouchRows[] = {
@@ -414,6 +434,7 @@ constexpr Page kPages[] = {
     {"controls.pad", "BUTTON LAYOUT", kPadRows},
     {"controls.sticks", "STICKS", kStickRows},
     {"controls.rumble", "RUMBLE", kRumbleRows},
+    {"controls.gyro", "GYRO AIMING", kGyroRows},
     {"controls.touch", "TOUCH CONTROLS", kTouchRows},
     {"controls.keys", "KEYBOARD KEYS", kKeyRows},
     {"game", "GAME", kGameRows},
@@ -458,6 +479,9 @@ bool Visible(const Row& row, const Env& env) {
     return false;
   }
   if ((row.show & kSecondScreen) != 0 && !env.second_screen) {
+    return false;
+  }
+  if ((row.show & kGyro) != 0 && !env.gyro) {
     return false;
   }
   if (!env.missing_settings.empty()) {

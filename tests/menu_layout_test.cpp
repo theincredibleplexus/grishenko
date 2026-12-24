@@ -220,6 +220,24 @@ TEST_CASE("layout: rumble can be switched off and turned down on every device", 
   CHECK(ReachableSettings(Desktop()).count("ge_rumble_with") == 0);
 }
 
+TEST_CASE("layout: gyro aiming is offered where there is a gyroscope to aim with", "[layout]") {
+  const char* const kGyroSettings[] = {"ge_gyro_aim", "ge_gyro_speed", "ge_gyro_invert_turn",
+                                       "ge_gyro_invert_tilt"};
+  Env with = Handheld();
+  with.gyro = true;
+  const std::set<std::string> have = ReachableSettings(with);
+  const std::set<std::string> without = ReachableSettings(Handheld());
+  Env desk = Desktop();
+  desk.gyro = true;  // a desktop is not held in the hands, whatever it reports
+  const std::set<std::string> desktop = ReachableSettings(desk);
+  for (const char* name : kGyroSettings) {
+    INFO(name);
+    CHECK(have.count(name) == 1);
+    CHECK(without.count(name) == 0);
+    CHECK(desktop.count(name) == 0);
+  }
+}
+
 TEST_CASE("layout: the second-screen row needs a second screen", "[layout]") {
   for (bool android : {false, true}) {
     Env e = android ? Handheld() : Desktop();

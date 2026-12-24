@@ -20,6 +20,7 @@
 #include "ge_init.h"   // PPCRegister/PPCContext + generated function decls
 #include "ge_fps.h"    // ge::FpsOnFrame (guest-FPS benchmark recorder)
 #include "ge_gamestate.h"  // ge::gamestate::OnFrame (game-state bridge pump)
+#include "ge_gyro.h"
 #include "ge_wheel.h"      // ge::wheel::OnPad (weapon wheel on the weapon button)
 #include "ge_dualscreen.h"  // ge::DualScreen (second-screen weapon menu pacing)
 #include "ge_touchpad.h"    // ge::TouchPad (on-screen touch controls -> guest pad)
@@ -1759,6 +1760,23 @@ void ge_music_xtrack_stop() {
   ge_refresh_xtrack_state(*ctx, base);
 }
 
+// Turns the tank's turret by delta_rad (more is further right): both the
+// native turret target and its smoothed current value, and the accumulator
+// the game rebuilds them from. See the note in ge_mouse_camera.
+static void ge_turn_tank_turret(uint8_t* base, float delta_rad) {
+  constexpr float kTau = 2.f * 3.14159265358979323846f;
+  auto wrap_tau = [kTau](float angle) {
+    angle = std::fmod(angle, kTau);
+    if (angle < 0.f) angle += kTau;
+    return angle;
+  };
+  const float target = wrap_tau(LDF32(base, GE_TANK_TURRET_TARGET) + delta_rad);
+  const float current = wrap_tau(LDF32(base, GE_TANK_TURRET_RAD) + delta_rad);
+  STF32(base, GE_TANK_TURRET_TARGET, target);
+  STF32(base, GE_TANK_TURRET_RAD, current);
+  STF32(base, GE_TANK_TURRET_ACCUM, current * LDF32(base, GE_TANK_TURRET_RECIP));
+}
+
 void ge_mouse_camera(uint8_t* base) {
   // Persistent state (= GoldeneyeGame member vars in xenia).
   static uint32_t prev_pause = 0, prev_disabled = 0, prev_aim_mode = 0;
@@ -1871,23 +1889,9 @@ void ge_mouse_camera(uint8_t* base) {
   float look_cdx = cdx;
   if (in_tank && cdx != 0.f) {
     constexpr float kPi = 3.14159265358979323846f;
-    constexpr float kTau = 2.f * kPi;
     const float delta_rad =
         (invert_x ? -1.f : 1.f) * (cdx / 10.f) * sensitivity * (kPi / 180.f);
-    auto wrap_tau = [kTau](float angle) {
-      angle = std::fmod(angle, kTau);
-      if (angle < 0.f) angle += kTau;
-      return angle;
-    };
-
-    const float target =
-        wrap_tau(LDF32(base, GE_TANK_TURRET_TARGET) + delta_rad);
-    const float current =
-        wrap_tau(LDF32(base, GE_TANK_TURRET_RAD) + delta_rad);
-    STF32(base, GE_TANK_TURRET_TARGET, target);
-    STF32(base, GE_TANK_TURRET_RAD, current);
-    STF32(base, GE_TANK_TURRET_ACCUM,
-          current * LDF32(base, GE_TANK_TURRET_RECIP));
+    ge_turn_tank_turret(base, delta_rad);
     look_cdx = 0.f;  // do not also write the transient on-foot camera yaw
   }
 
@@ -2001,6 +2005,81 @@ void ge_mouse_camera(uint8_t* base) {
     STF32(base, player + GE_OFF_GUN_X, gX);
     STF32(base, player + GE_OFF_GUN_Y, gY);
   }
+}
+
+// Gyro aiming (ge_gyro.h): the turn of the device itself, added to the view.
+// A small path of its own and no part of the mouse's above. That one stays
+// off on Android (see ge_app.h) because of everything else it does: it takes
+// over the crosshair and the gun's place on screen and changes the game's
+// aiming settings for good. None of that is wanted here. The stick, the
+// crosshair and the game's own aiming are left exactly as they are, and the
+// view is turned by as much as the device was, whether or not the aim button
+// is held.
+//
+// Every frame, also with gyro aiming off: the thread that reads the gyroscope
+// goes by what Wanted answers here, and the game's look-ahead setting has to
+// be put back the frame the gyro stops aiming.
+void ge_gyro_camera(uint8_t* base) {
+  const bool wanted = ge::gyro::Wanted();
+  // Taken every frame it is wanted, used or not, so that nothing piles up
+  // behind a cutscene or the watch.
+  const ge::gyro::Turn device_turned = wanted ? ge::gyro::Take() : ge::gyro::Turn{};
+
+  // Only a player with a view of their own, in a mission (the game's menus
+  // keep a player of sorts as well, and that one is not to be turned), and
+  // not while the view is not the player's to turn: paused, a cutscene, the
+  // watch up.
+  uint32_t player = 0;
+  bool aiming = false;
+  bool counts = false;
+  if (wanted) {
+    player = ge_find_active_viewport_player(base);
+    if (player && LD32(base, GE_CURRENT_STAGE) != GE_TITLE_STAGE &&
+        LD32(base, GE_PAUSE_FLAG) == 0u && LD32(base, player + GE_OFF_DISABLED) == 0u &&
+        LD32(base, player + GE_OFF_WATCH) == 0u) {
+      aiming = LD32(base, player + GE_OFF_AIM_MODE) == 1u;
+      counts = ge::gyro::CountsNow(aiming);
+    }
+  }
+
+  // The game's own look-ahead, set aside while the gyro aims (HoldLookAhead).
+  {
+    static ge::gyro::LookAheadHold hold;
+    static uint32_t held_at = 0;  // the settings the hold was taken on
+    const uint32_t settings_at = LD32(base, GE_SETTINGS_PTR);
+    if (hold.held && settings_at != held_at) {
+      hold = {};  // the game has other settings now; there is nothing of ours in them
+    }
+    if (settings_at) {
+      const uint32_t bits_at = settings_at + GE_SETTINGS_BITS;
+      const uint32_t bits = LD32(base, bits_at);
+      const ge::gyro::LookAheadWrite write =
+          ge::gyro::HoldLookAhead(hold, counts, (bits & GE_SET_LookAhead) != 0u);
+      held_at = hold.held ? settings_at : 0u;
+      if (write.write) {
+        ST32(base, bits_at,
+             write.on ? (bits | (uint32_t)GE_SET_LookAhead) : (bits & ~(uint32_t)GE_SET_LookAhead));
+        ge::gyro::NoteLookAhead(write.on);
+      }
+    }
+  }
+  if (!counts) return;
+
+  const bool in_tank = LD32(base, GE_IN_TANK_FLAG) == 1u &&
+                       LD32(base, GE_PLAYER_TANK_PROP) != 0u;
+  const ge::gyro::Turn turn = ge::gyro::AsSet(device_turned, aiming);
+  const ge::gyro::Move move = ge::gyro::MoveFor(turn, in_tank);
+  if (!move.Any()) return;
+
+  const float heading_before = LDF32(base, player + GE_OFF_CAM_X);
+  const float pitch_before = LDF32(base, player + GE_OFF_CAM_Y);
+  if (move.turret_rad != 0.f) ge_turn_tank_turret(base, move.turret_rad);
+  if (move.heading_deg != 0.f)
+    STF32(base, player + GE_OFF_CAM_X, heading_before + move.heading_deg);
+  if (move.pitch_deg != 0.f)
+    STF32(base, player + GE_OFF_CAM_Y, pitch_before + move.pitch_deg);
+  ge::gyro::Note(turn, move, aiming, heading_before, LDF32(base, player + GE_OFF_CAM_X),
+                 pitch_before, LDF32(base, player + GE_OFF_CAM_Y));
 }
 
 // ===========================================================================
@@ -2240,6 +2319,7 @@ void ge_inject_inputs(uint8_t* base, PPCContext* ctx, bool& cycle_press) {
   // the weapon-select block below polls kMouseWheelUp/Down at.
   g_listener.tick_wheel();
   if (REXCVAR_GET(ge_mouselook_enable)) ge_mouse_camera(base);
+  ge_gyro_camera(base);
 
   // Phase-2 verification harness: an `equip <id>` posted from the memscan
   // command channel fires ONE direct switch, bypassing RequestEquipWeapon, so

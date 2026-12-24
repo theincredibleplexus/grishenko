@@ -292,6 +292,7 @@ GeMenuDialog::GeMenuDialog(rex::ui::ImGuiDrawer* drawer, Callbacks callbacks,
   env.android = true;
 #endif
   env.second_screen = callbacks_.has_second_screen && callbacks_.has_second_screen();
+  env.gyro = callbacks_.has_gyro && callbacks_.has_gyro();
   if (callbacks_.refresh_rates) {
     env.refresh_rates = callbacks_.refresh_rates();
   }
