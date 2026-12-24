@@ -43,6 +43,7 @@
 #include <rex/input/input.h>
 #include <rex/input/input_system.h>
 
+#include "ge_hold.h"
 #include "ge_hooks.h"
 #include "ge_input_map.h"
 
@@ -651,6 +652,11 @@ bool ReplayOnGetState(uint32_t user_index, rex::input::X_INPUT_STATE* state) {
   // InputSystem::GetState keeps whatever this writes into `state` regardless of
   // the value returned, so mutating and then returning false is intentional.
   ge::inputmap::ApplyLive(user_index, state->gamepad);
+  if (user_index == 0) {
+    // Counted so that a game held still knows whether anyone is still
+    // reading the controller for the menu (ge_hold.h).
+    ge::hold::NotePadPoll();
+  }
 
   if (user_index != 0) {
     return false;

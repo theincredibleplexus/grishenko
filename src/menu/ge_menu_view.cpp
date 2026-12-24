@@ -699,8 +699,10 @@ void DrawMenu(ImDrawList* dl, const Menu& menu, const Metrics& metrics, const Fo
   DrawLogo(pen, logo);
   DrawSections(pen, menu);
   DrawStamp(pen);
-  if (state.game_held) {
-    const std::string_view caption = "GAME PAUSED";
+  if (state.caption != ge::hold::Caption::kNone) {
+    const std::string_view caption = state.caption == ge::hold::Caption::kPaused
+                                         ? "GAME PAUSED"
+                                         : "ONLINE - NOT PAUSED";
     ImFont* font = FontFor(caption, false);
     const float size = FitSize(font, metrics.label_size, caption, metrics.caption.w());
     TextCentred(pen, font, size, metrics.caption, kRed, caption);

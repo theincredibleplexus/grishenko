@@ -7,7 +7,11 @@
 
 #if defined(__ANDROID__)
 
+#include <android/log.h>
 #include <jni.h>
+
+#include <mutex>
+#include <utility>
 
 #include <rex/logging/api.h>  // rex::FlushLogging
 #include <rex/logging/macros.h>
@@ -142,6 +146,57 @@ void RequestQuit() {
     return;
   }
   call.env()->CallVoidMethod(call.activity(), call.method());
+}
+
+namespace {
+
+std::mutex g_away_mutex;
+std::function<void(bool)> g_away_handler;
+
+// GoldenEyeActivity.nativeAppAway, on Android's main thread.
+void JNICALL NativeAppAway(JNIEnv*, jobject, jboolean away) {
+  std::function<void(bool)> handler;
+  {
+    std::lock_guard<std::mutex> lock(g_away_mutex);
+    handler = g_away_handler;
+  }
+  if (handler) {
+    handler(away != JNI_FALSE);
+  }
+}
+
+}  // namespace
+
+void SetAwayHandler(std::function<void(bool away)> handler) {
+  std::lock_guard<std::mutex> lock(g_away_mutex);
+  g_away_handler = std::move(handler);
+}
+
+void RegisterNatives() {
+  // Runs before the log file is open, so failures go to Android's own log.
+  JNIEnv* env = rex::GetAndroidJniEnv();
+  jobject activity = rex::GetAndroidActivity();
+  if (env == nullptr || activity == nullptr) {
+    __android_log_print(ANDROID_LOG_ERROR, "GESHELL", "RegisterNatives skipped: no JNI env/activity");
+    return;
+  }
+  jclass cls = env->GetObjectClass(activity);
+  if (cls == nullptr) {
+    __android_log_print(ANDROID_LOG_ERROR, "GESHELL", "RegisterNatives skipped: no activity class");
+    return;
+  }
+  static const JNINativeMethod kMethods[] = {
+      {"nativeAppAway", "(Z)V", reinterpret_cast<void*>(&NativeAppAway)},
+  };
+  const jint rc = env->RegisterNatives(cls, kMethods, sizeof(kMethods) / sizeof(kMethods[0]));
+  if (rc != JNI_OK || env->ExceptionCheck()) {
+    env->ExceptionClear();
+    // The shell catches the missing method: the game then simply does not
+    // stand still when the app is left.
+    __android_log_print(ANDROID_LOG_ERROR, "GESHELL", "RegisterNatives failed (rc=%d)",
+                        static_cast<int>(rc));
+  }
+  env->DeleteLocalRef(cls);
 }
 
 bool GameOnScreen() {

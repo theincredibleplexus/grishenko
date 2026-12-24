@@ -96,6 +96,8 @@ public class GoldenEyeActivity extends NativeActivity {
     private static final int RENDER_THRESHOLD = 65;
 
     private volatile boolean relaunching;
+    /** The game has been told the app left the front (tellGameAway). Main thread only. */
+    private boolean awayTold;
     /** The pause menu is up (set from native code through setMenuOpen). */
     private volatile boolean menuOpen;
     private volatile boolean stopWatchdog;
@@ -763,6 +765,7 @@ public class GoldenEyeActivity extends NativeActivity {
     protected void onResume() {
         super.onResume();
         ShellDiag.log("resume");
+        tellGameAway(false);
         if (heat != null) {
             heat.resume();
         }
@@ -773,6 +776,7 @@ public class GoldenEyeActivity extends NativeActivity {
     @Override
     protected void onPause() {
         ShellDiag.log("pause");
+        tellGameAway(true);
         if (heat != null) {
             heat.pause();
         }
@@ -782,6 +786,31 @@ public class GoldenEyeActivity extends NativeActivity {
         removeTouchOverlay();
         super.onPause();
     }
+
+    /**
+     * Tell the game the app has left the front (Home, another app, the screen
+     * turning off) or has come back, so that it can stand still meanwhile.
+     *
+     * Leaving is only reported once the game's own picture is on screen:
+     * before that the game is still starting, which must not be interrupted,
+     * and the native method may not be registered yet. Coming back is reported
+     * only if leaving was.
+     */
+    private void tellGameAway(boolean away) {
+        if (away == awayTold || (away && !renderLive)) {
+            return;
+        }
+        try {
+            nativeAppAway(away);
+            awayTold = away;
+            ShellDiag.log(away ? "told the game: app left the front" : "told the game: app is back");
+        } catch (UnsatisfiedLinkError e) {
+            // An older native library: the game carries on as it always did.
+            ShellDiag.log("away not reported: " + e.getMessage());
+        }
+    }
+
+    private native void nativeAppAway(boolean away);
 
     /** Bring the weapon menu up if a secondary display exists, else tear it down. */
     private void updateSecondaryDisplay() {

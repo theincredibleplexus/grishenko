@@ -9,6 +9,7 @@
 
 #include <imgui.h>
 
+#include "ge_hold_rules.h"
 #include "ge_menu_assets.h"
 #include "ge_menu_metrics.h"
 #include "ge_menu_nav.h"
@@ -16,9 +17,9 @@
 namespace ge::menu {
 
 struct ViewState {
-  // True only while the game underneath is really stopped; the caption
-  // "GAME PAUSED" is drawn then and never otherwise.
-  bool game_held = false;
+  // What to say about the game underneath: "GAME PAUSED" only while it really
+  // is standing still, "ONLINE - NOT PAUSED" when it would be and cannot be.
+  ge::hold::Caption caption = ge::hold::Caption::kNone;
   // A short message shown in place of the selected row's note ("Saved").
   std::string flash;
   // The controller button that closes the menu, as the hint bar should name

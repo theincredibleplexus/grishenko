@@ -31,6 +31,7 @@
 #include "ge_android_shell.h"
 #include "ge_dualscreen.h"
 #include "ge_fps.h"
+#include "ge_hold.h"
 #include "ge_menu.h"
 #include "ge_asset_check.h"
 #include "ge_postfx.h"
@@ -99,6 +100,9 @@ class GeApp : public rex::ReXApp {
     // RegisterNatives, not System.loadLibrary). The Java overlay gates its first
     // call on a live render loop, long after this runs.
     ge::AndroidTouchRegisterNatives();
+    // And the one the shell uses to say the app has left the front or come
+    // back (OnAppAway below).
+    ge::shell::RegisterNatives();
     // No config file / CLI on Android: turn the guest-FPS benchmark recorder on
     // here so the on-screen readout + periodic GEFPS ge.log lines are available
     // for measuring framerate on the handheld. (Desktop leaves these default-off
@@ -300,6 +304,8 @@ class GeApp : public rex::ReXApp {
     ge::inputmap::SetMenuChordCallback([this] {
       app_context().CallInUIThreadDeferred([this] { TogglePauseMenu(); });
     });
+    // Android: the app leaving the front and coming back.
+    ge::shell::SetAwayHandler([this](bool away) { OnAppAway(away); });
     ge::InitMouseLook();  // attach the cross-platform mouse/keyboard look listener
     drawer_ = drawer;
     UpdateOverlayRegistration();  // overlays exist only while their cvar is on
@@ -519,9 +525,12 @@ class GeApp : public rex::ReXApp {
     OpenPauseMenu(ge::menu::Device::kPad);
   }
 
-  // Opens the menu. The game keeps running underneath. opened_with is the
-  // device that asked, so the menu's hint bar names the right buttons.
-  void OpenPauseMenu(ge::menu::Device opened_with) {
+  // Opens the menu. The game stands still underneath for as long as it is
+  // open, unless the player has turned that off or a network session is live
+  // (ge_hold.h). opened_with is the device that asked, so the menu's hint bar
+  // names the right buttons.
+  // start_page: the page of the section to open on; null for the first.
+  void OpenPauseMenu(ge::menu::Device opened_with, const char* start_page = nullptr) {
     if (menu_ || !imgui_drawer()) {
       return;
     }
@@ -552,8 +561,10 @@ class GeApp : public rex::ReXApp {
       menu_ = nullptr;
       ge::SetMouselookSuppressed(false);  // re-enable mouse-look on menu close
       ge::inputmap::SetGuestInputSuppressed(false);
+      ge::hold::Ask(ge::hold::kMenu, false);
       REXKRNL_INFO("GEMENU closed");
     };
+    cb.pause_caption = [] { return ge::hold::MenuCaption(); };
     cb.has_second_screen = [] { return ge::DualScreen::Get().HasSecondaryDisplay(); };
     // Deferred to the UI thread: never leave from inside the paint.
     cb.on_quit = [this] {
@@ -614,7 +625,31 @@ class GeApp : public rex::ReXApp {
     // The menu is driven with the same controller the game is reading, so the
     // game must stop seeing it -- otherwise navigating the menu also plays.
     ge::inputmap::SetGuestInputSuppressed(true);
-    menu_ = new GeMenuDialog(imgui_drawer(), std::move(cb), opened_with);
+    menu_ = new GeMenuDialog(imgui_drawer(), std::move(cb), opened_with, start_page);
+    last_menu_device_ = opened_with;
+    ge::hold::Ask(ge::hold::kMenu, true);
+  }
+
+  // The app has left the front (Home, another app, the screen turning off) or
+  // has come back. Runs on Android's main thread.
+  //
+  // Leaving holds the game for as long as it is away. With both pause settings
+  // on it also brings the menu up, on its Game page where RESUME is the first
+  // row: the player then comes back to a game that is still standing still and
+  // starts it again when ready, instead of being dropped into it the moment
+  // the screen returns. The menu is asked for now and not on the way back
+  // because the window it measures itself against still exists now.
+  void OnAppAway(bool away) {
+    if (!away) {
+      ge::hold::Ask(ge::hold::kAway, false);
+      return;
+    }
+    const bool with_menu = ge::hold::MenuOnLeavingNow();
+    ge::hold::Ask(ge::hold::kAway, true);
+    if (with_menu) {
+      app_context().CallInUIThreadDeferred(
+          [this] { OpenPauseMenu(last_menu_device_, "game"); });
+    }
   }
 
   // Ends the game because the menu asked for it (quit, restart, change
@@ -634,6 +669,8 @@ class GeApp : public rex::ReXApp {
   // takes the game off the recent-apps list and ends the process itself.
   [[noreturn]] void LeaveGame(const char* why) {
     REXKRNL_INFO("GEAPP leaving: {}", why);
+    // A game held still has to run again to be shut down.
+    ge::hold::ReleaseForExit();
     if (runtime() && runtime()->kernel_state()) {
       runtime()->kernel_state()->TerminateTitle();
     }
@@ -647,6 +684,13 @@ class GeApp : public rex::ReXApp {
   }
 
   GeMenuDialog* menu_ = nullptr;  // non-owning; self-deletes via the drawer
+  // What the menu was last opened with, for when the game opens it itself
+  // (OnAppAway). UI thread only.
+#if defined(__ANDROID__)
+  ge::menu::Device last_menu_device_ = ge::menu::Device::kTouch;
+#else
+  ge::menu::Device last_menu_device_ = ge::menu::Device::kKeyboard;
+#endif
   rex::ui::ImGuiDrawer* drawer_ = nullptr;          // set once in OnCreateDialogs
   std::unique_ptr<ge::PostFxOverlay> postfx_;       // filter layer (alive only while enabled)
   std::unique_ptr<ge::FpsOverlay> fps_overlay_;     // guest-FPS readout (alive only while enabled)

@@ -348,6 +348,12 @@ constexpr Row kOnlineRows[] = {
 };
 
 constexpr Row kAdvancedRows[] = {
+    Toggle("game.advanced.pause_menu", "PAUSE WITH THIS MENU", "ge_pause_menu",
+           "The game stands still while this menu is open. Never during online play."),
+    Toggle("game.advanced.pause_away", "PAUSE WHEN YOU LEAVE", "ge_pause_away",
+           "The game stands still when you go to the home screen or the screen turns off, and "
+           "this menu is waiting when you come back.",
+           kAndroid),
     Toggle("game.advanced.vsync", "V SYNC", "vsync",
            "Matches frames to the screen to stop tearing."),
     Choice("game.advanced.frame_limit", "FRAME LIMIT", "max_fps", kFrameLimit,

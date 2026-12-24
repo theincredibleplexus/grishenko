@@ -9,11 +9,22 @@
 
 #pragma once
 
+#include <functional>
 #include <vector>
 
 namespace ge::shell {
 
 #if defined(__ANDROID__)
+
+// The other direction: the shell telling the game that the app has left the
+// front (Home, another app, the screen turning off) or has come back. The
+// shell only says so once the game's own picture is on screen. The handler
+// runs on Android's main thread, not on the game's UI thread.
+void SetAwayHandler(std::function<void(bool away)> handler);
+
+// Registers the methods the shell calls in the game. Once, at startup, before
+// the shell can call them.
+void RegisterNatives();
 
 // Tells the shell the pause menu has opened or closed, so the on-screen touch
 // controls get out of its way and come back afterwards.
@@ -47,6 +58,8 @@ bool GameOnScreen();
 
 #else
 
+inline void SetAwayHandler(std::function<void(bool)>) {}
+inline void RegisterNatives() {}
 inline void SetMenuOpen(bool) {}
 inline void RequestQuit() {}
 inline bool GameOnScreen() { return true; }

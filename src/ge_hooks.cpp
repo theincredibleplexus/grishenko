@@ -23,6 +23,7 @@
 #include "ge_dualscreen.h"  // ge::DualScreen (second-screen weapon menu pacing)
 #include "ge_touchpad.h"    // ge::TouchPad (on-screen touch controls -> guest pad)
 #include "ge_hooks.h"  // ge::GeInLevel() declaration (defined below)
+#include "ge_hold.h"   // ge::hold (the game standing still: menu open, app not in front)
 #include <rex/cvar.h>  // REXCVAR_DEFINE_BOOL / REXCVAR_GET (ge_freeze_diag)
 #include <rex/perf/counter.h>  // rex::perf frame-stage counters (GESPIKE)
 #include <rex/hook.h>  // ThreadState, kernel_state, memory
@@ -223,6 +224,12 @@ inline rex::graphics::GraphicsSystem* ge_gs() {
 }
 }  // namespace
 
+// Declared this early because anonymous-namespace symbols are only visible
+// from their point of declaration onward, and it is needed by the per-frame
+// hook (the game is not held during a network session), by the weapon
+// direct-switch driver and by the BeanTools CE MP hooks further down.
+namespace { constexpr uint32_t GE_NET_FLAG = 0x830CAEA0u; }  // byte: !=0 = network MP session
+
 namespace {
 inline void getcb(PPCContext*& ctx, uint8_t*& base) {
   ctx = rex::runtime::ThreadState::Get()->context();
@@ -387,7 +394,10 @@ void ge_watchdog_thread() {
     {
       static uint32_t tf_last_submit = 0, tf_last_present = 0, tf_ticks = 0;
       static bool tf_logged = false;
-      if (dev && submit != 0 && submit == tf_last_submit && present == tf_last_present) {
+      // A game held still on purpose (ge_hold.h) submits and presents nothing
+      // either; that is not a freeze.
+      if (!ge::hold::IsHeld() && dev && submit != 0 && submit == tf_last_submit &&
+          present == tf_last_present) {
         if (++tf_ticks >= 12 && !tf_logged) {  // 12 x 250ms = ~3s of nothing
           tf_logged = true;
           uint32_t presented = LD32(base, dev + 16552);
@@ -928,6 +938,26 @@ void ge_diag_vdswap(PPCRegister& r31, PPCRegister& r30) {
   // -- and it is a cheap no-op when there is no second screen / the feature is
   // off, which is the single-screen fallback. See ge_dualscreen.cpp.
   ge::DualScreen::Get().OnGuestPresent();
+
+  // The frame after the game stood still: how long the game itself thinks that
+  // frame took. Its clock (sub_823B3108, the block at 0x830C8C40) keeps the
+  // last frame's length in microseconds in its first eight bytes, capped at one
+  // second. An ordinary frame's worth here is the proof that the pause cost the
+  // game no time; a large number means it lurched.
+  static bool s_frame_after_hold = false;
+  if (s_frame_after_hold) {
+    s_frame_after_hold = false;
+    const uint64_t frame_us =
+        (static_cast<uint64_t>(LD32(base, 0x830C8C40u)) << 32) | LD32(base, 0x830C8C44u);
+    REXKRNL_INFO("GEHOLD first frame afterwards took {} us by the game's clock", frame_us);
+  }
+
+  // Last, with this frame handed over and everything above done for it: if the
+  // game should be standing still (settings menu open, app not in front), this
+  // is where it stands, and this call returns when it may go on. See ge_hold.h.
+  if (ge::hold::AtFramePoint(base[GE_NET_FLAG] != 0)) {
+    s_frame_after_hold = true;
+  }
 }
 
 // F3  0x830E0670 (site 0x8209F5F0 sub_8209F5D8 -> ge_cont_8209F5F4)
@@ -2061,12 +2091,8 @@ void ge_apply_ce_data_patches(uint8_t* base);  // ge_ce_patches.cpp
 // it can share dbg_safe_ld32). See docs/HANDOFF-weapon-switch-direct-call.md.
 bool ge_direct_equip(PPCContext* ctx, uint8_t* base, int32_t weapon_id);
 
-// Hoisted up from the BeanTools CE MP hooks section below (this file's usual
-// spot for it) because the direct-switch driver, earlier in the file, also
-// needs it -- anonymous-namespace symbols are only visible from their point of
-// declaration onward, and duplicating the constant in two anonymous
-// namespaces would make it ambiguous at the later (CE hooks) use sites.
-namespace { constexpr uint32_t GE_NET_FLAG = 0x830CAEA0u; }  // byte: !=0 = network MP session
+// GE_NET_FLAG (byte @0x830CAEA0u, !=0 = network MP session) is declared near
+// the top of this file, above its first use.
 
 void ge_inject_keyboard(PPCRegister& /*r11*/) {
   // Attach the input listener from the controller-poll path too. InitMouseLook()

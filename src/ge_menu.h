@@ -16,6 +16,7 @@
 
 #include <rex/ui/imgui_dialog.h>
 
+#include "ge_hold_rules.h"
 #include "ge_input_map.h"
 #include "menu/ge_menu_metrics.h"
 #include "menu/ge_menu_nav.h"
@@ -60,9 +61,9 @@ class GeMenuDialog : public rex::ui::ImGuiDialog {
     // pins every present to the UI thread (Presenter paint-mode selection),
     // killing the low-latency guest-thread present path.
     std::function<void()> overlays_changed;
-    // True while the game underneath is really stopped. Unset means it is not:
-    // the "GAME PAUSED" caption is then never shown.
-    std::function<bool()> game_held;
+    // What to say about the game underneath (see ge_hold_rules.h). Unset
+    // means nothing: no caption is then ever shown.
+    std::function<ge::hold::Caption()> pause_caption;
     // Android: close the game and ask again where the game files are.
     std::function<void()> request_change_folder;
     // Android: the refresh rates the screen offers, in Hz, ascending.
@@ -74,8 +75,10 @@ class GeMenuDialog : public rex::ui::ImGuiDialog {
   };
 
   // opened_with: the device that opened the menu, so the hint bar starts out
-  // naming the right buttons.
-  GeMenuDialog(rex::ui::ImGuiDrawer* drawer, Callbacks callbacks, ge::menu::Device opened_with);
+  // naming the right buttons. start_page: the page of the section to open on
+  // ("game"); null for the first section.
+  GeMenuDialog(rex::ui::ImGuiDrawer* drawer, Callbacks callbacks, ge::menu::Device opened_with,
+               const char* start_page = nullptr);
   ~GeMenuDialog() override;
 
   // Close from outside (the controller's menu button). Deferred to the end of

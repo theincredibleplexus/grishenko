@@ -5,6 +5,8 @@
 
 #include "ge_input_map.h"
 
+#include "ge_hold_rules.h"
+
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -197,6 +199,11 @@ Table BuildFromCvars() {
 std::atomic<uint64_t> g_physical{0};
 static_assert(std::atomic<uint64_t>::is_always_lock_free, "the snapshot must not need a lock");
 std::atomic<bool> g_suppressed{false};
+// The menu is closed with buttons the game uses too. Those still down as it
+// closes are kept from the game until let go (ge::hold::HeldOver). Set as the
+// menu lets the controller go; taken up by the next read of the controller.
+std::atomic<bool> g_start_held_over{false};
+ge::hold::HeldOver g_held_over;  // the thread reading the controller only
 std::function<void()> g_chord_callback;  // set once at init, read on the input thread
 
 // Chord debounce state (input thread only, ~60 polls/s).
@@ -403,7 +410,10 @@ Source HeldSource(const Snapshot& snapshot) {
 }
 
 void SetGuestInputSuppressed(bool suppressed) {
-  g_suppressed.store(suppressed, std::memory_order_release);
+  const bool was = g_suppressed.exchange(suppressed, std::memory_order_acq_rel);
+  if (was && !suppressed) {
+    g_start_held_over.store(true, std::memory_order_release);
+  }
 }
 
 void SetMenuChordCallback(std::function<void()> callback) {
@@ -451,6 +461,14 @@ void ApplyLive(uint32_t user_index, X_INPUT_GAMEPAD& pad) {
     // a menu does not also play the game behind it.
     pad = X_INPUT_GAMEPAD{};
     return;
+  }
+
+  if (user_index == 0) {
+    const uint16_t down = static_cast<uint16_t>(pad.buttons);
+    if (g_start_held_over.exchange(false, std::memory_order_acq_rel)) {
+      g_held_over.Start(down);
+    }
+    pad.buttons = g_held_over.Filter(down);
   }
 
   if (!REXCVAR_GET(ge_pad_remap)) return;

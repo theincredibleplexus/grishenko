@@ -282,7 +282,7 @@ class GeMenuDialog::Actions final : public ge::menu::ActionsPort {
 // --- the dialog -----------------------------------------------------------------
 
 GeMenuDialog::GeMenuDialog(rex::ui::ImGuiDrawer* drawer, Callbacks callbacks,
-                           ge::menu::Device opened_with)
+                           ge::menu::Device opened_with, const char* start_page)
     : rex::ui::ImGuiDialog(drawer), callbacks_(std::move(callbacks)) {
   settings_ = std::make_unique<Settings>(this);
   actions_ = std::make_unique<Actions>(this);
@@ -302,6 +302,14 @@ GeMenuDialog::GeMenuDialog(rex::ui::ImGuiDrawer* drawer, Callbacks callbacks,
   env.missing_settings = MissingSettings(layout, env.android);
   menu_ = std::make_unique<Menu>(layout, std::move(env), *settings_, *actions_);
   menu_->NoteDevice(opened_with);
+  if (start_page != nullptr) {
+    for (size_t i = 0; i < layout.sections.size(); ++i) {
+      if (std::string_view(layout.sections[i].page) == start_page) {
+        menu_->SelectSection(static_cast<int>(i), opened_with);
+        break;
+      }
+    }
+  }
   // Notes the starting value of every setting that needs a restart.
   (void)menu_->restart_pending();
 
@@ -388,7 +396,8 @@ void GeMenuDialog::OnDraw(ImGuiIO& io) {
     }
 
     ge::menu::ViewState state;
-    state.game_held = callbacks_.game_held && callbacks_.game_held();
+    state.caption =
+        callbacks_.pause_caption ? callbacks_.pause_caption() : ge::hold::Caption::kNone;
     state.flash = flash_;
     state.close_button = close_button_;
     ge::menu::DrawMenu(ImGui::GetWindowDrawList(), *menu_, metrics, ge::menu::GetFonts(),
