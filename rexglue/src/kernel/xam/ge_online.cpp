@@ -1,22 +1,17 @@
 // GoldenEye recomp — online multiplayer client. See ge_online.h.
 
 #include "ge_online.h"
+#include "ge_online_address.h"
 #include "ge_online_protocol.h"
 
-#include <rex/platform.h>  // REX_PLATFORM_WIN32
 #include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/system/xsocket.h>
 
 #include <chrono>
-#include <cstdlib>
 #include <cstring>
+#include <random>
 #include <string>
-
-#if REX_PLATFORM_WIN32
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#endif
 
 REXCVAR_DEFINE_BOOL(ge_online_enable, false, "Online",
                     "Route GoldenEye System Link multiplayer through the matchmaker/relay "
@@ -57,60 +52,30 @@ static void FillHeader(MsgHeader& h, MsgType type) {
 }
 
 void OnlineClient::EnsureStarted() {
-#if REX_PLATFORM_WIN32
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (started_) {
       return;
     }
-    SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (s == INVALID_SOCKET) {
-      REXLOG_ERROR("[ge-online] control socket() failed: {}", WSAGetLastError());
+    // The configured server: "host" or "host:port" (an IP or a name, e.g. a
+    // playit.gg tunnel "xxxx.ply.gg:2721"). Default 127.0.0.1 and port 31000
+    // for play on one machine.
+    ServerAddress server =
+        ParseServer(REXCVAR_GET(ge_online_server), REXCVAR_GET(ge_online_port));
+    REXLOG_INFO("[ge-online] server {}:{}", server.host, server.port);
+    if (!link_.Open(server.host, server.port)) {
+      REXLOG_ERROR("[ge-online] no line to the server could be opened: system error {}",
+                   link_.last_error());
       return;
     }
-    sockaddr_in srv{};
-    srv.sin_family = AF_INET;
-    srv.sin_port = htons(kServerPort);
-    srv.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    // Resolve the configured server. Accepts "host" or "host:port" (an IP or
-    // hostname; e.g. a playit.gg tunnel "xxxx.ply.gg:2721"). Default 127.0.0.1
-    // and port kServerPort (31000) for localhost play.
-    {
-      std::string host = REXCVAR_GET(ge_online_server);
-      int cfg_port = REXCVAR_GET(ge_online_port);
-      uint16_t port = (cfg_port > 0 && cfg_port < 65536) ? static_cast<uint16_t>(cfg_port)
-                                                         : static_cast<uint16_t>(kServerPort);
-      auto colon = host.rfind(':');
-      if (colon != std::string::npos) {
-        int p = std::atoi(host.c_str() + colon + 1);
-        if (p > 0 && p < 65536) {
-          port = static_cast<uint16_t>(p);
-        }
-        host = host.substr(0, colon);
-      }
-      srv.sin_port = htons(port);
-      if (!host.empty()) {
-        addrinfo hints{};
-        hints.ai_family = AF_INET;
-        hints.ai_socktype = SOCK_DGRAM;
-        addrinfo* res = nullptr;
-        if (getaddrinfo(host.c_str(), nullptr, &hints, &res) == 0 && res) {
-          srv.sin_addr = reinterpret_cast<sockaddr_in*>(res->ai_addr)->sin_addr;
-          freeaddrinfo(res);
-        } else {
-          REXLOG_ERROR("[ge-online] could not resolve server '{}', using loopback", host);
-        }
-      }
-      REXLOG_INFO("[ge-online] server {}:{}", host, port);
+    if (!link_.looked_up()) {
+      REXLOG_ERROR("[ge-online] could not resolve server '{}', using loopback", server.host);
     }
-    if (connect(s, reinterpret_cast<sockaddr*>(&srv), sizeof(srv)) == SOCKET_ERROR) {
-      REXLOG_ERROR("[ge-online] control connect() failed: {}", WSAGetLastError());
-      closesocket(s);
-      return;
-    }
-    control_sock_ = static_cast<uintptr_t>(s);
-    session_id_ = (static_cast<uint64_t>(GetCurrentProcessId()) << 32) ^
-                  (GetTickCount64() & 0xFFFFFFFFull) ^ 0x474531234ull;
+    // Only has to differ between the instances one server sees.
+    session_id_ = (static_cast<uint64_t>(std::random_device{}()) << 32) ^
+                  static_cast<uint64_t>(
+                      std::chrono::steady_clock::now().time_since_epoch().count()) ^
+                  0x474531234ull;
     started_ = true;
     run_ = true;
   }
@@ -124,35 +89,22 @@ void OnlineClient::EnsureStarted() {
     SendRegister(hosting_);
   }
   REXLOG_INFO("[ge-online] client started, session={:016X}", session_id_);
-#endif
 }
 
 void OnlineClient::Shutdown() {
-#if REX_PLATFORM_WIN32
+  // The two threads look at run_ at least every quarter second. They are
+  // waited for before the line is closed: nothing may still be reading a
+  // socket whose number the system is free to hand out again.
   run_ = false;
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (control_sock_ != ~uintptr_t(0)) {
-      closesocket(static_cast<SOCKET>(control_sock_));  // unblocks RecvLoop
-      control_sock_ = ~uintptr_t(0);
-    }
-    started_ = false;
-  }
   if (recv_thread_.joinable()) recv_thread_.join();
   if (heartbeat_thread_.joinable()) heartbeat_thread_.join();
-#endif
+  std::lock_guard<std::mutex> lock(mutex_);
+  link_.Close();
+  started_ = false;
 }
 
 bool OnlineClient::SendRaw(const void* data, int len) {
-#if REX_PLATFORM_WIN32
-  if (control_sock_ == ~uintptr_t(0)) {
-    return false;
-  }
-  return send(static_cast<SOCKET>(control_sock_), reinterpret_cast<const char*>(data), len, 0) ==
-         len;
-#else
-  return false;
-#endif
+  return link_.Send(data, static_cast<size_t>(len));
 }
 
 void OnlineClient::SendRegister(bool is_host) {
@@ -208,7 +160,7 @@ void OnlineClient::RegisterHost(uint32_t gamemode, uint32_t map, uint8_t max_pla
 
 void OnlineClient::Unregister() {
   std::lock_guard<std::mutex> lock(mutex_);
-  if (control_sock_ == ~uintptr_t(0)) {
+  if (!link_.is_open()) {
     return;
   }
   RegisterMsg msg{};
@@ -219,12 +171,11 @@ void OnlineClient::Unregister() {
 }
 
 void OnlineClient::SendRelay(uint32_t dest_vip, uint16_t port, const uint8_t* data, uint16_t len) {
-#if REX_PLATFORM_WIN32
   if (len > kMaxInner) {
     len = kMaxInner;
   }
   std::lock_guard<std::mutex> lock(mutex_);
-  if (control_sock_ == ~uintptr_t(0)) {
+  if (!link_.is_open()) {
     return;
   }
   uint8_t buf[sizeof(RelayMsg) + kMaxInner];
@@ -235,26 +186,18 @@ void OnlineClient::SendRelay(uint32_t dest_vip, uint16_t port, const uint8_t* da
   rm->inner_len = len;
   std::memcpy(buf + sizeof(RelayMsg), data, len);
   SendRaw(buf, static_cast<int>(sizeof(RelayMsg) + len));
-#endif
 }
 
 void OnlineClient::RecvLoop() {
-#if REX_PLATFORM_WIN32
   uint8_t buf[sizeof(RelayMsg) + kMaxInner + 64];
   while (run_) {
-    SOCKET s;
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      if (control_sock_ == ~uintptr_t(0)) {
-        break;
-      }
-      s = static_cast<SOCKET>(control_sock_);
+    // A quarter second at most, so a shutdown is noticed without having to
+    // pull the socket out from under this thread.
+    int n = link_.Receive(buf, sizeof(buf), 250);
+    if (n < 0) {
+      break;
     }
-    int n = recv(s, reinterpret_cast<char*>(buf), sizeof(buf), 0);
     if (n < static_cast<int>(sizeof(MsgHeader))) {
-      if (n <= 0 && !run_) {
-        break;
-      }
       continue;
     }
     auto* hdr = reinterpret_cast<MsgHeader*>(buf);
@@ -302,11 +245,9 @@ void OnlineClient::RecvLoop() {
         break;
     }
   }
-#endif
 }
 
 void OnlineClient::HeartbeatLoop() {
-#if REX_PLATFORM_WIN32
   while (run_) {
     for (int i = 0; i < 50 && run_; ++i) {
       std::this_thread::sleep_for(std::chrono::milliseconds(100));  // ~5s
@@ -315,7 +256,7 @@ void OnlineClient::HeartbeatLoop() {
       break;
     }
     std::lock_guard<std::mutex> lock(mutex_);
-    if (control_sock_ != ~uintptr_t(0)) {
+    if (link_.is_open()) {
       RegisterMsg msg{};
       FillHeader(msg.hdr, MsgType::kHeartbeat);
       msg.session.session_id = session_id_;
@@ -331,7 +272,6 @@ void OnlineClient::HeartbeatLoop() {
       SendRaw(&msg, sizeof(msg));
     }
   }
-#endif
 }
 
 }  // namespace rex::kernel::xam

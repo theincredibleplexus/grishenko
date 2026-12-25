@@ -318,7 +318,11 @@ u32 NetDll_WSARecvFrom_entry(u32 caller, u32 socket, ppc_ptr_t<XWSABUF> buffers_
       uint8_t* dst = REX_KERNEL_MEMORY()->TranslateVirtual<uint8_t*>(b0.buf_ptr);
       N_XSOCKADDR_IN from{};
       uint32_t fromlen = sizeof(from);
-      int ret = sock->RecvFrom(dst, b0.len, 0, &from, &fromlen);
+      // Only what the relay delivered. The system's own socket carries no
+      // match traffic, and asking it would wait for ever wherever the game's
+      // "do not wait" request did not reach it or its bind was refused (an
+      // Android app may not bind the low ports the game uses).
+      int ret = sock->PopQueuedPacket(dst, b0.len, &from, &fromlen);
       if (ret >= 0) {
         if (num_bytes_recv) *num_bytes_recv = ret;
         if (from_addr) {
@@ -740,6 +744,10 @@ u32 NetDll_setsockopt_entry(u32 caller, u32 socket_handle, u32 level, u32 optnam
   }
 
   X_STATUS status = socket->SetOption(level, optname, optval_ptr, optlen);
+  if (OnlineClient::Enabled()) {
+    REXLOG_INFO("[ge-online] setsockopt level={:#x} name={:#x} len={}: {}", uint32_t(level),
+                uint32_t(optname), uint32_t(optlen), XSUCCEEDED(status) ? "ok" : "refused");
+  }
   return XSUCCEEDED(status) ? 0 : -1;
 }
 
@@ -752,6 +760,10 @@ u32 NetDll_ioctlsocket_entry(u32 caller, u32 socket_handle, u32 cmd, mapped_void
   }
 
   X_STATUS status = socket->IOControl(cmd, arg_ptr);
+  if (OnlineClient::Enabled()) {
+    REXLOG_INFO("[ge-online] ioctlsocket cmd={:#x}: {}", uint32_t(cmd),
+                XSUCCEEDED(status) ? "ok" : "refused");
+  }
   if (XFAILED(status)) {
     XThread::SetLastError(xboxkrnl::xeRtlNtStatusToDosError(status));
     return -1;
@@ -770,16 +782,23 @@ u32 NetDll_bind_entry(u32 caller, u32 socket_handle, ppc_ptr_t<XSOCKADDR_IN> nam
   }
 
   N_XSOCKADDR_IN native_name(name);
-#if REX_PLATFORM_WIN32
   if (OnlineClient::Enabled()) {
     // Let two local instances "bind" the same system-link port -- real match
     // transport goes through the relay, not this OS socket.
     int yes = 1;
+#if REX_PLATFORM_WIN32
     setsockopt(static_cast<SOCKET>(socket->native_handle()), SOL_SOCKET, SO_REUSEADDR,
                reinterpret_cast<char*>(&yes), sizeof(yes));
-  }
+#else
+    setsockopt(static_cast<int>(socket->native_handle()), SOL_SOCKET, SO_REUSEADDR, &yes,
+               sizeof(yes));
 #endif
+  }
   X_STATUS status = socket->Bind(&native_name, namelen);
+  if (OnlineClient::Enabled()) {
+    REXLOG_INFO("[ge-online] bind port {}: {}", static_cast<uint16_t>(native_name.sin_port),
+                XFAILED(status) ? "not given by the system (the relay carries the match)" : "ok");
+  }
   if (XFAILED(status) && !OnlineClient::Enabled()) {
     XThread::SetLastError(xboxkrnl::xeRtlNtStatusToDosError(status));
     return -1;

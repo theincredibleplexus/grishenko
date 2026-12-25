@@ -17,6 +17,8 @@
 #include <rex/system/xsocket.h>
 // #include <rex/system/xnet.h>
 
+#include <rex/memory/utils.h>
+#include <rex/net/guest_socket_names.h>
 #include <rex/net/socket.h>
 
 // Standard socket types used by Xbox API emulation
@@ -76,7 +78,19 @@ X_STATUS XSocket::SetOption(uint32_t level, uint32_t optname, void* optval_ptr, 
     return X_STATUS_SUCCESS;
   }
 
+#if REX_PLATFORM_LINUX
+  // The game names the option the console's way; Linux and Android number
+  // options differently, and want the value in this machine's byte order.
+  auto host_opt = rex::net::LinuxSockOpt(level, optname);
+  if (!host_opt || optlen != sizeof(uint32_t) || !optval_ptr) {
+    return X_STATUS_UNSUCCESSFUL;
+  }
+  int value = static_cast<int>(memory::load_and_swap<uint32_t>(optval_ptr));
+  int ret = setsockopt(static_cast<int>(native_handle_), host_opt->level, host_opt->name, &value,
+                       sizeof(value));
+#else
   int ret = setsockopt(native_handle_, level, optname, (char*)optval_ptr, optlen);
+#endif
   if (ret < 0) {
     // TODO: WSAGetLastError()
     return X_STATUS_UNSUCCESSFUL;
@@ -161,31 +175,38 @@ int XSocket::Recv(uint8_t* buf, uint32_t buf_len, uint32_t flags) {
   return recv(native_handle_, reinterpret_cast<char*>(buf), buf_len, flags);
 }
 
+int XSocket::PopQueuedPacket(uint8_t* buf, uint32_t buf_len, N_XSOCKADDR_IN* from,
+                             uint32_t* from_len) {
+  std::lock_guard<std::mutex> lock(incoming_packet_mutex_);
+  if (incoming_packets_.empty()) {
+    return -1;
+  }
+  packet* pkt = reinterpret_cast<packet*>(incoming_packets_.front());
+  int data_len = pkt->data_len;
+  std::memcpy(buf, pkt->data, std::min((uint32_t)pkt->data_len, buf_len));
+
+  if (from) {
+    from->sin_family = 2;
+    from->sin_addr = pkt->src_ip;
+    from->sin_port = pkt->src_port;
+  }
+  if (from_len) {
+    *from_len = sizeof(sockaddr_in);
+  }
+
+  incoming_packets_.pop();
+  delete[] reinterpret_cast<uint8_t*>(pkt);
+  return data_len;
+}
+
 int XSocket::RecvFrom(uint8_t* buf, uint32_t buf_len, uint32_t flags, N_XSOCKADDR_IN* from,
                       uint32_t* from_len) {
   // Pop from the queued (relayed) packets first. Used by the GoldenEye online
   // relay: packets delivered via the matchmaker are queued here with the
   // sender's virtual address, and returned to the game as if received normally.
-  {
-    std::lock_guard<std::mutex> lock(incoming_packet_mutex_);
-    if (!incoming_packets_.empty()) {
-      packet* pkt = reinterpret_cast<packet*>(incoming_packets_.front());
-      int data_len = pkt->data_len;
-      std::memcpy(buf, pkt->data, std::min((uint32_t)pkt->data_len, buf_len));
-
-      if (from) {
-        from->sin_family = 2;
-        from->sin_addr = pkt->src_ip;
-        from->sin_port = pkt->src_port;
-      }
-      if (from_len) {
-        *from_len = sizeof(sockaddr_in);
-      }
-
-      incoming_packets_.pop();
-      delete[] reinterpret_cast<uint8_t*>(pkt);
-      return data_len;
-    }
+  int queued = PopQueuedPacket(buf, buf_len, from, from_len);
+  if (queued >= 0) {
+    return queued;
   }
 
   sockaddr_in nfrom;

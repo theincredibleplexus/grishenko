@@ -23,6 +23,9 @@ add_executable(unit_tests
     ui/android_back_test.cpp
     ui/touch_tap_latch_test.cpp
     input/vibration_filter_test.cpp
+    kernel/ge_online_address_test.cpp
+    kernel/ge_online_link_test.cpp
+    core/guest_socket_names_test.cpp
 )
 
 target_sources(unit_tests PRIVATE
@@ -42,6 +45,11 @@ target_link_libraries(unit_tests PRIVATE
     rexruntime
     Catch2::Catch2WithMain
 )
+
+# The online link test runs its own small server on this machine.
+if(WIN32)
+    target_link_libraries(unit_tests PRIVATE ws2_32)
+endif()
 
 # Strip Tracy/profiling instrumentation from test targets
 target_compile_options(unit_tests PRIVATE

@@ -10,10 +10,13 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
+
+#include "ge_online_link.h"
 
 namespace rex::system {
 class XSocket;
@@ -56,7 +59,7 @@ class OnlineClient {
   bool SendRaw(const void* data, int len);
 
   std::mutex mutex_;
-  uintptr_t control_sock_ = ~uintptr_t(0);
+  geonline::RelayLink link_;
   bool started_ = false;
   uint64_t session_id_ = 0;
   uint32_t virtual_ip_ = 0;
@@ -75,7 +78,7 @@ class OnlineClient {
 
   std::thread recv_thread_;
   std::thread heartbeat_thread_;
-  volatile bool run_ = false;
+  std::atomic<bool> run_{false};
 };
 
 }  // namespace rex::kernel::xam

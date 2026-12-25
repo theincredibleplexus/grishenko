@@ -127,6 +127,10 @@ class XSocket : public XObject {
   // Queue a packet into our internal buffer.
   bool QueuePacket(uint32_t src_ip, uint16_t src_port, const uint8_t* buf, size_t len);
 
+  // Takes the oldest queued packet: its length, or -1 if none is waiting.
+  // Never touches the system's socket, so it never waits.
+  int PopQueuedPacket(uint8_t* buf, uint32_t buf_len, N_XSOCKADDR_IN* from, uint32_t* from_len);
+
  private:
   XSocket(KernelState* kernel_state, uint64_t native_handle);
   uint64_t native_handle_ = -1;
