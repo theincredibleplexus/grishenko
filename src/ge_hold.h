@@ -54,6 +54,10 @@ void ReleaseForExit();
 // game's main thread can do and the menu may ask for meanwhile.
 bool AtFramePoint(bool online, const std::function<void()>& while_held = {});
 
+// Stops the first controller's motors, whatever the game last asked of them.
+// Any thread.
+void StopRumble();
+
 // Every read of the first controller by the game calls this. While the game is
 // held nobody may be reading it, and the menu on screen is driven by those
 // reads; the hold then reads it itself.

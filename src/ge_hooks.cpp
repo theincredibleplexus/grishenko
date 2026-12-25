@@ -23,6 +23,7 @@
 #include "ge_gpu_wait.h"        // resting while the game waits for the picture
 #include "ge_gpu_wait_rules.h"
 #include "ge_gyro.h"
+#include "ge_music.h"
 #include "ge_wheel.h"      // ge::wheel::OnPad (weapon wheel on the weapon button)
 #include "ge_dualscreen.h"  // ge::DualScreen (second-screen weapon menu pacing)
 #include "ge_touchpad.h"    // ge::TouchPad (on-screen touch controls -> guest pad)
@@ -1699,13 +1700,25 @@ uint32_t ge_find_active_player(uint8_t* base, uint32_t viewport_player) {
   return player;
 }
 
+// What ge_missing_music_tick remembers from one frame to the next. Not in the
+// function itself, so that it can go with a checkpoint (ge_music.h).
+struct GEMusicTickState {
+  bool previous_watch_open = false;
+  bool saw_active_non_title_stage = false;
+  bool title_music_pending = false;
+  uint32_t title_settle_frames = 0;
+  uint32_t watch_saved_music_state = 0;
+  bool watch_stopped_native_tracks = false;
+};
+GEMusicTickState g_music_tick;
+
 void ge_missing_music_tick(PPCContext& ctx, uint8_t* base) {
-  static bool previous_watch_open = false;
-  static bool saw_active_non_title_stage = false;
-  static bool title_music_pending = false;
-  static uint32_t title_settle_frames = 0;
-  static uint32_t watch_saved_music_state = 0;
-  static bool watch_stopped_native_tracks = false;
+  bool& previous_watch_open = g_music_tick.previous_watch_open;
+  bool& saw_active_non_title_stage = g_music_tick.saw_active_non_title_stage;
+  bool& title_music_pending = g_music_tick.title_music_pending;
+  uint32_t& title_settle_frames = g_music_tick.title_settle_frames;
+  uint32_t& watch_saved_music_state = g_music_tick.watch_saved_music_state;
+  bool& watch_stopped_native_tracks = g_music_tick.watch_stopped_native_tracks;
   const uint32_t active_viewport_player =
       ge_find_active_viewport_player(base);
   const uint32_t player = ge_find_active_player(base, active_viewport_player);
@@ -1808,7 +1821,37 @@ void ge_missing_music_tick(PPCContext& ctx, uint8_t* base) {
     watch_stopped_native_tracks = false;
   }
 }
+
+// Everything the music code above keeps outside the game's memory.
+struct GEMusicKept {
+  std::array<GEXTrackSlot, 4> xtrack_slots{};
+  bool xtrack_had_player = false;
+  uint32_t xtrack_last_music_state = UINT32_MAX;
+  GENativeRestoredMusic native_restored_music = GENativeRestoredMusic::None;
+  GEMusicTickState tick{};
+};
+GEMusicKept g_music_kept_with_checkpoint;
 }  // namespace
+
+void ge::music::KeepWithCheckpoint() {
+  g_music_kept_with_checkpoint = {g_xtrack_slots, g_xtrack_had_player, g_xtrack_last_music_state,
+                                  g_native_restored_music, g_music_tick};
+}
+
+void ge::music::PutBackFromCheckpoint() {
+  const GEMusicKept& kept = g_music_kept_with_checkpoint;
+  g_xtrack_slots = kept.xtrack_slots;
+  g_xtrack_had_player = kept.xtrack_had_player;
+  g_xtrack_last_music_state = kept.xtrack_last_music_state;
+  g_native_restored_music = kept.native_restored_music;
+  g_music_tick = kept.tick;
+  // A special track counts down by the real time between two looks; the time
+  // that went by before the load is not part of the game that came back.
+  g_xtrack_last_tick = std::chrono::steady_clock::now();
+  REXKRNL_INFO("GECHECK music put back: watch {}, special track {}",
+               kept.tick.previous_watch_open ? "up" : "down",
+               ge_any_xtrack_slot_active() ? "playing" : "none");
+}
 
 // AI opcode F4: music_xtrack_play(slot, minimum_seconds, total_seconds).
 // The original XBLA block at 0x82135BF0 advances r30 by four bytes and then

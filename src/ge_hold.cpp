@@ -102,6 +102,8 @@ void ReadPadForMenu() {
   }
 }
 
+}  // namespace
+
 // A motor left running would run for the whole pause.
 void StopRumble() {
   if (auto* input = Input()) {
@@ -109,8 +111,6 @@ void StopRumble() {
     input->SetState(0, &still);
   }
 }
-
-}  // namespace
 
 void Ask(Reason reason, bool on) {
   const uint32_t before = on ? g_asked.fetch_or(reason, std::memory_order_acq_rel)

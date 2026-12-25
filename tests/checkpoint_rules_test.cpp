@@ -1,6 +1,7 @@
 // When a checkpoint may be saved and loaded, how long it is kept, and what the
 // player is told.
 
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -342,4 +343,67 @@ TEST_CASE("checkpoint: the walk ends, however deep or odd the stack", "[checkpoi
   }
   CHECK(stack.Walk(0x70180000, 0x820A0000).size() == kChainMost);
   CHECK(stack.StayedInside());
+}
+
+// --- what was asked for ------------------------------------------------------
+
+TEST_CASE("checkpoint: a request is taken up once", "[checkpoint]") {
+  std::atomic<uint8_t> asked{kAskedSave};
+  CHECK(TakeRequest(asked, /*held=*/false) == kAskedSave);
+  CHECK(TakeRequest(asked, /*held=*/false) == kAskedNothing);
+
+  asked = kAskedLoad;
+  CHECK(TakeRequest(asked, /*held=*/false) == kAskedLoad);
+  CHECK(TakeRequest(asked, /*held=*/false) == kAskedNothing);
+}
+
+TEST_CASE("checkpoint: a load waits while the game is held, a save does not", "[checkpoint]") {
+  std::atomic<uint8_t> asked{kAskedLoad};
+  CHECK(TakeRequest(asked, /*held=*/true) == kAskedNothing);
+  CHECK(TakeRequest(asked, /*held=*/true) == kAskedNothing);
+  CHECK(TakeRequest(asked, /*held=*/false) == kAskedLoad);
+
+  asked = kAskedSave;
+  CHECK(TakeRequest(asked, /*held=*/true) == kAskedSave);
+}
+
+namespace {
+
+// Stands in for the atomic: another thread asks for something in the instant
+// after the game's thread has looked.
+struct AskedMeanwhile {
+  uint8_t value;
+  uint8_t arriving;
+  bool arrived = false;
+
+  uint8_t load(std::memory_order) {
+    const uint8_t seen = value;
+    if (!arrived) {
+      arrived = true;
+      value = arriving;
+    }
+    return seen;
+  }
+  void store(uint8_t now, std::memory_order) { value = now; }
+  bool compare_exchange_strong(uint8_t& expected, uint8_t now, std::memory_order) {
+    if (value == expected) {
+      value = now;
+      return true;
+    }
+    expected = value;
+    return false;
+  }
+};
+
+}  // namespace
+
+TEST_CASE("checkpoint: a request that arrives while the game's thread looks is not lost",
+          "[checkpoint]") {
+  AskedMeanwhile asked{kAskedLoad, kAskedSave};
+  const uint8_t first = TakeRequest(asked, /*held=*/false);
+  const uint8_t second = TakeRequest(asked, /*held=*/false);
+  // The later one stands for both; it is acted on at the next look.
+  CHECK(first == kAskedNothing);
+  CHECK(second == kAskedSave);
+  CHECK(TakeRequest(asked, /*held=*/false) == kAskedNothing);
 }

@@ -18,6 +18,8 @@
 #include "ge_init.h"  // PPCContext, as the recompiled code is built with it
 #include "ge_gamestate.h"
 #include "ge_gyro.h"
+#include "ge_hold.h"
+#include "ge_music.h"
 #include "ge_notice.h"
 
 #include <rex/audio/audio_system.h>
@@ -69,7 +71,6 @@ long long MsSince(SteadyClock::time_point began) {
 
 // --- asked for, and what the menu may know (any thread) ---------------------
 
-enum : uint8_t { kAskedNothing = 0, kAskedSave = 1, kAskedLoad = 2 };
 std::atomic<uint8_t> g_asked{kAskedNothing};
 
 std::mutex g_seen_lock;
@@ -352,12 +353,24 @@ Verdict Save(PPCContext* ctx, uint8_t* base, uint32_t stage) {
   ge::gyro::SettleBeforeCheckpoint(base);
 
   rex::stream::ByteStream stream(g_kept.bytes.get(), g_kept.room);
-  parts.memory->SaveCheckpoint(&stream);
-  parts.graphics->SaveCheckpoint(&stream);
+  const auto room_left = [&stream] { return stream.data_length() - stream.offset(); };
+  // The room was measured a moment ago. Nothing is written past it if the
+  // game's memory has grown since: the copy is given up instead.
+  bool fits = parts.memory->SaveCheckpoint(&stream);
+  if (fits && (fits = room_left() >= parts.graphics->CheckpointBytes())) {
+    parts.graphics->SaveCheckpoint(&stream);
+  }
   // The game's sounds are in its memory, but the decoder has its own word on
   // which of them are still playing.
-  if (decoder) {
+  if (fits && decoder && (fits = room_left() >= decoder->CheckpointBytes())) {
     decoder->SaveCheckpoint(&stream);
+  }
+  if (!fits) {
+    Release(parts, stopped);
+    REXKRNL_WARN("GECHECK not saved: the game took more memory while it was being copied "
+                 "(room for {} MB)",
+                 g_kept.room >> 20);
+    return Verdict::kBusy;
   }
   g_kept.used = stream.offset();
   std::memcpy(&g_kept.main_registers, ctx, sizeof(PPCContext));
@@ -374,6 +387,8 @@ Verdict Save(PPCContext* ctx, uint8_t* base, uint32_t stage) {
   g_kept.stage = stage;
   g_kept.missions_started = g_missions.count();
   g_kept.have = true;
+  // What the music keeps outside the game's memory goes with it.
+  ge::music::KeepWithCheckpoint();
 
   Release(parts, stopped);
   REXKRNL_INFO(
@@ -533,6 +548,9 @@ Verdict Load(PPCContext* ctx, uint8_t* base) {
   rex::chrono::Clock::RewindGuestTicks(g_kept.guest_ticks);
   g_missions.PutBack(g_kept.stage);
   ge::gyro::SettleAfterCheckpoint();
+  ge::music::PutBackFromCheckpoint();
+  // The game that came back knows nothing of a motor it started since.
+  ge::hold::StopRumble();
 
   const Stopped took = {stopped.sound_ms, stopped.drawing_ms, stopped.threads_ms};
   Release(parts, stopped);
@@ -599,10 +617,8 @@ void AtFramePoint(PPCContext* ctx, uint8_t* base, bool online, bool held) {
     kept = Kept{};
   }
 
-  const uint8_t asked = g_asked.load(std::memory_order_acquire);
-  // A load waits for the pause to end: the menu that asked for it is closing.
-  if (asked == kAskedSave || (asked == kAskedLoad && !held)) {
-    g_asked.store(kAskedNothing, std::memory_order_release);
+  const uint8_t asked = TakeRequest(g_asked, held);
+  if (asked != kAskedNothing) {
     const Ask ask = asked == kAskedSave ? Ask::kSave : Ask::kLoad;
     // Things may have moved on since the menu looked.
     Verdict verdict = ask == Ask::kSave ? MaySave(game) : MayLoad(game, kept);

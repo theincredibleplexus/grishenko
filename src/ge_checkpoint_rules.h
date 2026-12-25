@@ -9,6 +9,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <vector>
 
@@ -18,6 +19,28 @@ namespace ge::checkpoint {
 // demo, and the report shown when a mission has ended. Anything else is the
 // mission being loaded or played.
 inline constexpr uint32_t kFrontEndStage = 90;
+
+// What has been asked for (by the menu, or a key) and not yet taken up by the
+// game's thread.
+enum : uint8_t { kAskedNothing = 0, kAskedSave = 1, kAskedLoad = 2 };
+
+// The game's thread, once a frame: takes up what is waiting in `asked`, if it
+// can be acted on now, and says what it took (kAskedNothing if nothing). A
+// load waits while the game is held: the menu that asked for it is closing.
+// It is taken in one step. Looking and then wiping would wipe out a request
+// another thread made in between; this way that one is left for the next look.
+// Atomic is std::atomic<uint8_t>, or a stand-in for it in a test.
+template <typename Atomic>
+uint8_t TakeRequest(Atomic& asked, bool held) {
+  uint8_t seen = asked.load(std::memory_order_acquire);
+  if (seen != kAskedSave && !(seen == kAskedLoad && !held)) {
+    return kAskedNothing;
+  }
+  const uint8_t taken = seen;
+  return asked.compare_exchange_strong(seen, kAskedNothing, std::memory_order_acq_rel)
+             ? taken
+             : uint8_t{kAskedNothing};
+}
 
 // What the game is doing, as far as a checkpoint cares.
 struct Game {
