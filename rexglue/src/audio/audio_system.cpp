@@ -417,6 +417,10 @@ void AudioSystem::Pause() {
 
   // Kind of a hack, but it works.
   shutdown_event_->Set();
+  // With nothing to pump (the output held, say) the worker spends every other
+  // half second in its idle wait, which the event above does not end. Without
+  // this a pause asked for then stood still for up to that long.
+  client_registered_event_->Set();
   pause_fence_.Wait();
 
   xma_decoder_->Pause();
