@@ -74,6 +74,8 @@ TEST_CASE("metrics: everything is on the screen", "[metrics]") {
     CHECK(Inside(m.logo, m.left));
     CHECK(Inside(m.stamp, m.left));
     CHECK(Inside(m.caption, m.left));
+    CHECK(Inside(m.status, m.left));
+    CHECK(m.status.h() >= 44 * m.u - kSlack);  // room for a line of the label size
     for (int i = 0; i < 4; ++i) {
       CHECK(Inside(m.Section(i), m.left));
       CHECK(m.Section(i).h() == Approx(m.section_h));
@@ -114,11 +116,15 @@ TEST_CASE("metrics: nothing overlaps", "[metrics]") {
     CHECK_FALSE(Overlap(m.logo, m.stamp));
     CHECK_FALSE(Overlap(m.logo, m.caption));
     CHECK_FALSE(Overlap(m.stamp, m.caption));
+    CHECK_FALSE(Overlap(m.status, m.caption));
+    CHECK_FALSE(Overlap(m.status, m.stamp));
+    CHECK(m.status.y0 >= m.caption.y1);  // the clock and battery sit under the caption
     for (int i = 0; i < 4; ++i) {
       INFO("section " << i);
       CHECK_FALSE(Overlap(m.Section(i), m.logo));
       CHECK_FALSE(Overlap(m.Section(i), m.stamp));
       CHECK_FALSE(Overlap(m.Section(i), m.caption));
+      CHECK_FALSE(Overlap(m.Section(i), m.status));
       for (int j = i + 1; j < 4; ++j) {
         CHECK_FALSE(Overlap(m.Section(i), m.Section(j)));
       }

@@ -135,6 +135,22 @@ int HeatStatus() {
   return status >= 0 && status <= 6 ? static_cast<int>(status) : -1;
 }
 
+int BatteryStatus() {
+  ActivityCall call("battery status", "batteryStatus", "()I");
+  if (!call.ready()) {
+    return -1;
+  }
+  return static_cast<int>(call.env()->CallIntMethod(call.activity(), call.method()));
+}
+
+bool Clock24() {
+  ActivityCall call("clock style", "clock24", "()Z");
+  if (!call.ready()) {
+    return true;
+  }
+  return call.env()->CallBooleanMethod(call.activity(), call.method()) == JNI_TRUE;
+}
+
 int ScreenRotation() {
   ActivityCall call("screen rotation", "screenRotation", "()I");
   if (!call.ready()) {

@@ -32,6 +32,8 @@ constexpr float kStampY0 = 700;
 constexpr float kStampH = 110;
 constexpr float kCaptionY0 = 846;
 constexpr float kCaptionH = 56;
+constexpr float kStatusY0 = 942;
+constexpr float kStatusH = 56;
 
 constexpr float kPanelPad = 36;  // between the left column and the page, and at the right edge
 constexpr float kPanelY0 = 48;
@@ -69,6 +71,7 @@ Metrics ComputeMetrics(float width, float height) {
   m.logo = box(kFolderX0 + kLogoInset, kLogoY0, left_x1 - kLogoInset, kLogoY0 + kLogoH);
   m.stamp = box(kFolderX0 + kStampInset, kStampY0, left_x1 - kStampInset, kStampY0 + kStampH);
   m.caption = box(kFolderX0 + kLogoInset, kCaptionY0, left_x1 - kLogoInset, kCaptionY0 + kCaptionH);
+  m.status = box(kFolderX0 + kLogoInset, kStatusY0, left_x1 - kLogoInset, kStatusY0 + kStatusH);
 
   const float px0 = left_x1 + kPanelPad;
   const float px1 = kFolderX1 - kPanelPad;

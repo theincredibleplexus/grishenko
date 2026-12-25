@@ -13,6 +13,7 @@
 #include "ge_menu_assets.h"
 #include "ge_menu_metrics.h"
 #include "ge_menu_nav.h"
+#include "ge_menu_status.h"
 
 namespace ge::menu {
 
@@ -25,6 +26,9 @@ struct ViewState {
   // The controller button that closes the menu, as the hint bar should name
   // it ("SELECT"). Empty: no such button.
   std::string close_button;
+  // For the foot of the left column. Either may be unknown, and is then left out.
+  Clock clock;
+  Battery battery;
 };
 
 void DrawMenu(ImDrawList* dl, const Menu& menu, const Metrics& metrics, const Fonts& fonts,

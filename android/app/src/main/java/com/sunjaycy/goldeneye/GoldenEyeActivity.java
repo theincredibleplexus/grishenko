@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.input.InputManager;
+import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -14,6 +15,7 @@ import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.text.format.DateFormat;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Display;
@@ -378,6 +380,39 @@ public class GoldenEyeActivity extends NativeActivity {
     public void setMenuOpen(boolean open) {
         menuOpen = open;
         runOnUiThread(this::updateTouchControls);
+    }
+
+    /**
+     * The battery, for the menu: its charge in percent, plus 1000 while it is
+     * charging, or -1 if the device will not say. Called from native code
+     * (ge::shell::BatteryStatus) now and then while the menu is open.
+     */
+    public int batteryStatus() {
+        try {
+            BatteryManager battery = (BatteryManager) getSystemService(Context.BATTERY_SERVICE);
+            if (battery == null) {
+                return -1;
+            }
+            int percent = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+            if (percent < 0 || percent > 100) {
+                return -1;  // Integer.MIN_VALUE where the property is not supported
+            }
+            return percent + (battery.isCharging() ? 1000 : 0);
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    /**
+     * Whether the owner has the device showing times as 21:05 and not 9:05 PM.
+     * Called from native code (ge::shell::Clock24) when the menu opens.
+     */
+    public boolean clock24() {
+        try {
+            return DateFormat.is24HourFormat(this);
+        } catch (Throwable t) {
+            return true;
+        }
     }
 
     /**

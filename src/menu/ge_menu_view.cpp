@@ -304,6 +304,95 @@ void DrawStamp(const Pen& pen) {
 
 // --- the page ---------------------------------------------------------------
 
+// The foot of the left column: the time, and the battery where there is one.
+// Quiet on purpose -- soft ink, no card -- and red only when the battery is
+// running out. The display font has no colon or percent sign, so the two dots
+// and the battery are drawn.
+void DrawStatus(const Pen& pen, const Clock& clock, const Battery& battery) {
+  if (!clock.known && !battery.known) {
+    return;
+  }
+  const float u = pen.u;
+  const Rect& r = pen.m.status;
+  const float mid = MidY(r);
+  ImFont* font = FontFor("0", false);
+  // The display font's digits are short (about half the size asked for) and
+  // sit on the line, so they are set large; at this size their middle is the
+  // middle of the line. Its baseline is about a fifth of the size below the middle of
+  // the line (measured), which is what lines AM / PM up with the digits.
+  const float size = 40 * u;
+  const float suffix_size = 22 * u;  // ("small" is a macro in the Windows headers)
+  const float suffix_drop = 0.2f * (size - suffix_size);
+  const float weight = 0.45f * u;
+  const ImU32 ink = kInkSoft;
+  const ImU32 battery_ink = RunningOut(battery) ? kRed : kInkSoft;
+
+  const float dots_w = 16 * u;
+  const float suffix_gap = 8 * u;
+  float clock_w = 0;
+  if (clock.known) {
+    clock_w = Measure(font, size, clock.hours).x + dots_w + Measure(font, size, clock.minutes).x;
+    if (!clock.suffix.empty()) {
+      clock_w += suffix_gap + Measure(font, suffix_size, clock.suffix).x;
+    }
+  }
+  const std::string percent = battery.known ? std::to_string(battery.percent) : std::string();
+  const float body_w = 46 * u;
+  const float body_h = 24 * u;
+  const float cap_w = 5 * u;
+  const float bolt_w = 14 * u;
+  const float icon_gap = 10 * u;
+  float battery_w = 0;
+  if (battery.known) {
+    battery_w = body_w + cap_w + icon_gap + Measure(font, size, percent).x;
+    if (battery.charging) {
+      battery_w += bolt_w + 6 * u;
+    }
+  }
+  const float between = clock.known && battery.known ? 44 * u : 0;
+  float x = std::round((r.x0 + r.x1 - (clock_w + between + battery_w)) * 0.5f);
+
+  if (clock.known) {
+    x += TextLeft(pen, font, size, x, mid, ink, clock.hours, weight);
+    const float dot = 2.6f * u;
+    const float dx = x + dots_w * 0.5f;
+    pen.dl->AddCircleFilled(ImVec2(dx, mid - 5.5f * u), dot, ink, 12);
+    pen.dl->AddCircleFilled(ImVec2(dx, mid + 5.5f * u), dot, ink, 12);
+    x += dots_w;
+    x += TextLeft(pen, font, size, x, mid, ink, clock.minutes, weight);
+    if (!clock.suffix.empty()) {
+      x += suffix_gap;
+      x += TextLeft(pen, font, suffix_size, x, mid + suffix_drop, ink, clock.suffix, weight);
+    }
+    x += between;
+  }
+  if (battery.known) {
+    if (battery.charging) {
+      // A suffix_size bolt: two triangles, tip to tip.
+      const float top = mid - 12 * u;
+      pen.dl->AddTriangleFilled(ImVec2(x + 9 * u, top), ImVec2(x + 1 * u, top + 13 * u),
+                                ImVec2(x + 8 * u, top + 13 * u), battery_ink);
+      pen.dl->AddTriangleFilled(ImVec2(x + 13 * u, top + 10 * u), ImVec2(x + 6 * u, top + 10 * u),
+                                ImVec2(x + 5 * u, top + 24 * u), battery_ink);
+      x += bolt_w + 6 * u;
+    }
+    const Rect body = {x, mid - body_h * 0.5f, x + body_w, mid + body_h * 0.5f};
+    const float line = std::max(1.5f, 2.5f * u);
+    Outline(pen, body, battery_ink, 5 * u, line);
+    pen.dl->AddRectFilled(ImVec2(body.x1 + 1 * u, mid - 5 * u), ImVec2(body.x1 + cap_w, mid + 5 * u),
+                          battery_ink, 2 * u);
+    const float inset = 5 * u;
+    const float room = body_w - inset * 2;
+    const float filled = room * static_cast<float>(battery.percent) / 100.0f;
+    if (filled >= 1.0f) {
+      pen.dl->AddRectFilled(ImVec2(body.x0 + inset, body.y0 + inset),
+                            ImVec2(body.x0 + inset + filled, body.y1 - inset), battery_ink, 1.5f * u);
+    }
+    x += body_w + cap_w + icon_gap;
+    TextLeft(pen, font, size, x, mid, battery_ink, percent, weight);
+  }
+}
+
 void DrawTitle(const Pen& pen, const Menu& menu) {
   const Metrics& m = pen.m;
   const float u = pen.u;
@@ -679,6 +768,7 @@ void DrawMenu(ImDrawList* dl, const Menu& menu, const Metrics& metrics, const Fo
     const float size = FitSize(font, metrics.label_size, caption, metrics.caption.w());
     TextCentred(pen, font, size, metrics.caption, kRed, caption);
   }
+  DrawStatus(pen, state.clock, state.battery);
 
   DrawTitle(pen, menu);
   const std::vector<RowView> rows = menu.rows();

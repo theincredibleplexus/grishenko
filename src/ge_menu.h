@@ -149,4 +149,9 @@ class GeMenuDialog : public rex::ui::ImGuiDialog {
   // A short message shown in place of the note.
   std::string flash_;
   double flash_left_ = 0;
+  // The clock and battery at the foot of the left column. The battery and the
+  // clock's style are asked of the device, so only now and then.
+  bool clock_24_ = true;
+  int battery_raw_ = -1;
+  double status_wait_ = 0;  // seconds until the device is asked again
 };

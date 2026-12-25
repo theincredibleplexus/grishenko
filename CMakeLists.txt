@@ -41,6 +41,7 @@ set(GE_SOURCES
     src/ge_hold.cpp         # making the game stand still (menu open, app not in front)
     src/ge_gpu_wait.cpp
     src/ge_heat.cpp
+    src/ge_clock.cpp
     src/ge_notice.cpp
     src/ge_gyro.cpp
     src/ge_rumble.cpp

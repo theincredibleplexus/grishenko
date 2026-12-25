@@ -39,6 +39,7 @@ struct Metrics {
   Rect logo;
   Rect stamp;
   Rect caption;    // kept free for "GAME PAUSED"
+  Rect status;     // the clock and the battery, at the foot of the left column
   float title_size = 64;
   float label_size = 36;  // section names
   float body_size = 32;   // row names and values

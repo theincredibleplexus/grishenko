@@ -4,6 +4,8 @@
 
 #include "ge_menu.h"
 
+#include "ge_android_shell.h"
+#include "ge_clock.h"
 #include "ge_fps.h"
 #include "ge_postfx.h"
 #include "menu/ge_menu_assets.h"
@@ -24,6 +26,11 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+REXCVAR_DEFINE_INT32(ge_test_battery, -1, "UI",
+                     "GoldenEye (test only): pretend the battery reads this (percent, plus 1000 "
+                     "while charging); -1 asks the device")
+    .range(-1, 1100);
 
 namespace {
 
@@ -415,6 +422,16 @@ void GeMenuDialog::OnDraw(ImGuiIO& io) {
         callbacks_.pause_caption ? callbacks_.pause_caption() : ge::hold::Caption::kNone;
     state.flash = flash_;
     state.close_button = close_button_;
+    status_wait_ -= seconds;
+    if (status_wait_ <= 0) {
+      status_wait_ = 20;
+      clock_24_ = ge::clock::TwentyFourHour();
+      const int pretend = REXCVAR_GET(ge_test_battery);
+      battery_raw_ = pretend >= 0 ? pretend : ge::shell::BatteryStatus();
+    }
+    const ge::clock::Time now = ge::clock::Local();
+    state.clock = ge::menu::ClockFor(now.hour, now.minute, clock_24_);
+    state.battery = ge::menu::BatteryFor(battery_raw_);
     ge::menu::DrawMenu(ImGui::GetWindowDrawList(), *menu_, metrics, ge::menu::GetFonts(),
                        ge::menu::GetLogo(), state);
 

@@ -73,6 +73,13 @@ bool GameOnScreen();
 // thread.
 int HeatStatus();
 
+// The battery, as one number: its charge in percent, plus 1000 while it is
+// charging; -1 where the device cannot say. ge::menu::BatteryFor reads it.
+int BatteryStatus();
+
+// Whether the owner has the device showing times as 21:05 and not 9:05 PM.
+bool Clock24();
+
 #else
 
 inline void SetAwayHandler(std::function<void(bool)>) {}
@@ -82,6 +89,8 @@ inline void RequestQuit() {}
 inline void Rumble(int, int, int) {}
 inline bool GameOnScreen() { return true; }
 inline int HeatStatus() { return -1; }
+inline int BatteryStatus() { return -1; }
+inline bool Clock24() { return true; }
 inline std::vector<int> RefreshRates() { return {}; }
 struct Size {
   int width = 0;
