@@ -39,13 +39,6 @@
          device's. Given at install; Android does not ask the player for it. -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
-    <!-- Online play: the game's System Link, carried to the server whose
-         address the player types on the online play screen. Without this the
-         game cannot open a network socket at all. Given at install. Nothing in
-         the app uses the network except the game's own multiplayer, and the
-         link to that server only while online play is switched on. -->
-    <uses-permission android:name="android.permission.INTERNET" />
-
     <application
         android:allowBackup="false"
         android:label="GoldenEye 007"
@@ -85,18 +78,6 @@
             android:exported="false"
             android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|density|navigation|uiMode|smallestScreenSize"
             android:screenOrientation="sensorLandscape"
-            android:theme="@style/GeTheme" />
-
-        <!-- Online play: on or off, the player's name, the server's address.
-             Opened by the game's menu and by the setup screen, never from
-             outside. The keyboard slides the sheet up to keep the line being
-             typed in view (the window is full screen, so it is not resized). -->
-        <activity
-            android:name="com.sunjaycy.goldeneye.OnlineActivity"
-            android:exported="false"
-            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|density|navigation|uiMode|smallestScreenSize"
-            android:screenOrientation="sensorLandscape"
-            android:windowSoftInputMode="stateHidden|adjustPan"
             android:theme="@style/GeTheme" />
 
         <activity

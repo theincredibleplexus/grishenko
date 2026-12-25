@@ -189,49 +189,6 @@ TEST_CASE("layout: a handheld gets its own rows", "[layout]") {
   CHECK_FALSE(HasAction(Desktop(), ActionId::kChangeFolder));
 }
 
-// The menu has no keyboard on a handheld, and none of the online settings
-// takes effect without a restart: there the name and the server are typed on
-// a screen of the app, and the game is closed to get to it.
-TEST_CASE("layout: online play is set up on a screen of the app where the menu has no keyboard",
-          "[layout]") {
-  CHECK(HasAction(Handheld(), ActionId::kOnline));
-  CHECK_FALSE(HasAction(Desktop(), ActionId::kOnline));
-  CHECK(ReachableSettings(Desktop()).count("ge_online_enable") == 1);
-  CHECK(ReachableSettings(Handheld()).count("ge_online_enable") == 0);
-}
-
-TEST_CASE("layout: online play is one row on the game page, whatever the device", "[layout]") {
-  const Page* page = FindPage(DefaultLayout(), "game");
-  REQUIRE(page != nullptr);
-  for (const Env& env : {Handheld(), Desktop()}) {
-    int rows = 0;
-    for (const Row& row : page->rows) {
-      rows += Visible(row, env) && std::string(row.label) == "ONLINE PLAY" ? 1 : 0;
-    }
-    CHECK(rows == 1);
-  }
-}
-
-// Changing the folder is done once in a blue moon, and it closes the game: it
-// is kept off the page a player opens to leave or to save, at the foot of the
-// advanced page, where nothing next to it is pressed in passing.
-TEST_CASE("layout: the game folder is changed from the foot of the advanced page", "[layout]") {
-  const Page* game = FindPage(DefaultLayout(), "game");
-  const Page* advanced = FindPage(DefaultLayout(), "game.advanced");
-  REQUIRE(game != nullptr);
-  REQUIRE(advanced != nullptr);
-  for (const Row& row : game->rows) {
-    CHECK(row.action != ActionId::kChangeFolder);
-  }
-  const Env env = Handheld();
-  const Row* last = nullptr;
-  for (const Row& row : advanced->rows) {
-    if (Visible(row, env)) last = &row;
-  }
-  REQUIRE(last != nullptr);
-  CHECK(last->action == ActionId::kChangeFolder);
-}
-
 TEST_CASE("layout: saved games can be exported and imported where the app keeps them to itself",
           "[layout]") {
   // Android keeps each install's files to itself; on a desktop the saved

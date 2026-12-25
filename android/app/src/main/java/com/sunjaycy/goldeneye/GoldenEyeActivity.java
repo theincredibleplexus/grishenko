@@ -338,20 +338,6 @@ public class GoldenEyeActivity extends NativeActivity {
     }
 
     /**
-     * Close the game and open the online play screen, where the name and the
-     * server are typed. Called from native code (ge::shell::RequestOnline)
-     * for the pause menu's "Online play", after the settings have been saved.
-     * Does not return: the game reads what is typed there when it starts.
-     */
-    public void requestOnline() {
-        ShellDiag.log("online play screen requested by the game");
-        if (bootStateFile != null) {
-            BootState.write(bootStateFile, 0);  // deliberate, not a failed boot
-        }
-        replaceProcessWith(new Intent(this, OnlineActivity.class));
-    }
-
-    /**
      * Close the game for good. Called from native code (ge::shell::RequestQuit)
      * for the pause menu's "Quit game", after the settings have been saved and
      * the game's own threads told to stop. Does not return.

@@ -129,7 +129,7 @@ final class LogBundle {
         String name = PREFIX + stamp + "-" + kind + ".zip";
         String[] entries = {
             "ge.prev.log", "ge.prev.1.log", "shell.log", "shell.1.log",
-            "user/ge.toml", "user/ge_cvars.txt", "user/ge_online.txt", "last-exit-trace.bin",
+            "user/ge.toml", "user/ge_cvars.txt", "last-exit-trace.bin",
         };
         File zip = writeZip(filesDir, entries, preferredOutDir, name);
         if (zip == null) {
@@ -165,7 +165,7 @@ final class LogBundle {
     static File writeForSharing(File filesDir, File outDir, String stamp) {
         String[] entries = {
             "ge.log", "ge.1.log", "ge.prev.log", "ge.prev.1.log", "shell.log", "shell.1.log",
-            "user/ge.toml", "user/ge_cvars.txt", "user/ge_online.txt",
+            "user/ge.toml", "user/ge_cvars.txt",
         };
         boolean anyLog = false;
         for (String log : new String[] {"ge.log", "ge.prev.log", "shell.log"}) {
@@ -189,8 +189,7 @@ final class LogBundle {
     /**
      * Adds to {@code values} every value a line of {@code file} gives one of
      * {@link #SEARCHED_KEYS}: "name = value", "name=value", and both sides of
-     * "name: old -> new". A server given as "address:port" is added without
-     * its port as well: the game's log writes the address on its own too.
+     * "name: old -> new".
      */
     private static void collectPrivateValues(File file, List<String> values) {
         if (!file.isFile()) {
@@ -216,13 +215,6 @@ final class LogBundle {
                         }
                         if (value.length() >= SHORTEST_SEARCHED && !values.contains(value)) {
                             values.add(value);
-                        }
-                        int colon = value.lastIndexOf(':');
-                        if (colon >= SHORTEST_SEARCHED && key.equals("ge_online_server")) {
-                            String address = value.substring(0, colon);
-                            if (!values.contains(address)) {
-                                values.add(address);
-                            }
                         }
                     }
                 }

@@ -331,14 +331,12 @@ TEST_CASE("nav: an action row does its action", "[nav]") {
   menu.Handle(Input::kAccept, kPad);
   REQUIRE(Select(menu, "game.advanced.reset_benchmark"));
   menu.Handle(Input::kAccept, kPad);
-  REQUIRE(Select(menu, "game.advanced.change_folder"));
+  REQUIRE(Select(menu, "game.change_folder"));
   menu.Handle(Input::kLeft, kPad);   // left and right do nothing on an action
   menu.Handle(Input::kRight, kPad);
   menu.Handle(Input::kAccept, kPad);
-  REQUIRE(Select(menu, "game.online_screen"));
-  menu.Handle(Input::kAccept, kPad);
   CHECK(a.done == std::vector<ActionId>{ActionId::kResume, ActionId::kQuit, ActionId::kResetBenchmark,
-                                        ActionId::kChangeFolder, ActionId::kOnline});
+                                        ActionId::kChangeFolder});
 }
 
 TEST_CASE("nav: the restart row comes and goes", "[nav]") {
@@ -657,8 +655,7 @@ TEST_CASE("nav: rows hidden on this platform cannot be reached", "[nav]") {
     }
     CHECK(Select(menu, "game.online.name") == !env.android);
     CHECK(Select(menu, "controls.touch.show") == env.android);
-    CHECK(Select(menu, "game.advanced.change_folder") == env.android);
-    CHECK(Select(menu, "game.online_screen") == env.android);
+    CHECK(Select(menu, "game.change_folder") == env.android);
   }
 }
 

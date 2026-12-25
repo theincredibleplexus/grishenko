@@ -395,12 +395,8 @@ constexpr Row kGameRows[] = {
             "Play with friends over a shared server.", kDesktop),
     Action("game.saves", "EXPORT OR IMPORT SAVES", ActionId::kSaves,
            "Closes the game and opens the saved games screen.", kAndroid),
-    // No keyboard in this menu on a handheld, and nothing about online play
-    // takes effect without a restart: the name and server are typed on a
-    // screen of the app (OnlineActivity), with the game closed.
-    Action("game.online_screen", "ONLINE PLAY", ActionId::kOnline,
-           "Closes the game and opens the online play screen: your name, the server, on or off.",
-           kAndroid),
+    Action("game.change_folder", "CHANGE GAME FOLDER", ActionId::kChangeFolder,
+           "Closes the game and asks where your game files are.", kAndroid),
     SubPage("game.advanced_open", "ADVANCED", "game.advanced",
             "Frame pacing and measurements. Leave these alone unless something is wrong."),
     Action("game.quit", "QUIT GAME", ActionId::kQuit, "Closes the game."),
@@ -444,10 +440,6 @@ constexpr Row kAdvancedRows[] = {
            "Writes timings for every frame to ge_perf.csv beside the log. This session only."),
     Action("game.advanced.reset_benchmark", "RESET BENCHMARK", ActionId::kResetBenchmark,
            "Starts the frame rate averages again."),
-    // Last on the page: it closes the game and is wanted once in a blue moon,
-    // so nothing pressed in passing sits beside it.
-    Action("game.advanced.change_folder", "CHANGE GAME FOLDER", ActionId::kChangeFolder,
-           "Closes the game and asks where your game files are.", kAndroid),
 };
 
 constexpr Page kPages[] = {
