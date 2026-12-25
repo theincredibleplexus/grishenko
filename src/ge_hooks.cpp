@@ -29,6 +29,7 @@
 #include "ge_hooks.h"  // ge::GeInLevel() declaration (defined below)
 #include "ge_checkpoint.h"  // ge::checkpoint (SAVE CHECKPOINT / LOAD CHECKPOINT)
 #include "ge_hold.h"   // ge::hold (the game standing still: menu open, app not in front)
+#include "ge_mem_stats.h"  // ge::mem (the GEMEM line: memory mappings against the limit)
 #include <rex/cvar.h>  // REXCVAR_DEFINE_BOOL / REXCVAR_GET (ge_freeze_diag)
 #include <rex/perf/counter.h>  // rex::perf frame-stage counters (GESPIKE)
 #include <rex/hook.h>  // ThreadState, kernel_state, memory
@@ -335,6 +336,55 @@ void ge_dump_fault_diag(bool full) {
   }
 }
 
+#if defined(__linux__)  // Android too
+// The whole of a /proc file. They report no size, so it is read to its end.
+bool ge_read_proc(const char* path, std::string& text) {
+  text.clear();
+  std::FILE* file = std::fopen(path, "re");
+  if (!file) {
+    return false;
+  }
+  char chunk[16384];
+  size_t got;
+  while ((got = std::fread(chunk, 1, sizeof(chunk), file)) > 0) {
+    text.append(chunk, got);
+  }
+  std::fclose(file);
+  return true;
+}
+
+// The GEMEM line (see ge_mem_stats.h). Called from the watchdog thread, so
+// the time it takes to read a long list of mappings is not the game's.
+void ge_log_mem_stats() {
+  // The usual limit, for a system that keeps its own to itself.
+  constexpr uint32_t kUsualLimit = 65530;
+  static std::string text;  // kept: at the limit there is no mapping to be had for a new one
+  static uint32_t limit = 0;
+  static bool warned = false;
+  if (limit == 0) {
+    limit = ge_read_proc("/proc/sys/vm/max_map_count", text) ? ge::mem::LimitFrom(text) : 0;
+    if (limit == 0) {
+      limit = kUsualLimit;
+    }
+  }
+  const ge::mem::Stats stats =
+      ge_read_proc("/proc/self/status", text) ? ge::mem::FromStatus(text) : ge::mem::Stats{};
+  if (!ge_read_proc("/proc/self/maps", text)) {
+    return;
+  }
+  const uint32_t maps = ge::mem::CountLines(text);
+  REXKRNL_INFO("GEMEM mappings={} of {} address_space={}MB in_use={}MB threads={}", maps, limit,
+               stats.vm_kb >> 10, stats.rss_kb >> 10, stats.threads);
+  const bool high = ge::mem::LevelOf(maps, limit) == ge::mem::Level::kHigh;
+  if (high && !warned) {
+    REXKRNL_WARN("GEMEM close to the system's limit of memory mappings ({} of {}): at the limit "
+                 "the system closes the game without warning",
+                 maps, limit);
+  }
+  warned = high;
+}
+#endif
+
 void ge_watchdog_thread() {
   uint8_t* base = rex::system::kernel_state()->memory()->virtual_membase();
   uint32_t last_wpi = 0xFFFFFFFFu, last_rpi = 0, last_present = 0, last_submit = 0;
@@ -343,8 +393,17 @@ void ge_watchdog_thread() {
   uint64_t last_cp_seq = 0;
   bool logged = false;
   bool recover_fired = false;
+  uint32_t ticks = 0;
   for (;;) {
     std::this_thread::sleep_for(std::chrono::milliseconds(250));
+#if defined(__linux__)
+    // Every 30 seconds, the first time 10 seconds in.
+    if (++ticks % 120 == 40) {
+      ge_log_mem_stats();
+    }
+#else
+    (void)ticks;
+#endif
     auto* cp = ge_cp();
     if (!cp) continue;
     uint32_t wpi = static_cast<CPProbe*>(cp)->wpi();
