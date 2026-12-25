@@ -9,9 +9,6 @@
  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
  */
 
-#include <string>
-
-#include <rex/input/flags.h>
 #include <rex/input/input.h>
 #include <rex/input/input_system.h>
 #include <rex/kernel/xam/private.h>
@@ -115,28 +112,7 @@ u32 XamInputGetState_entry(u32 user_index, u32 flags, ppc_ptr_t<X_INPUT_STATE> i
   }
 
   auto* is = input_system();
-  const uint32_t result = is->GetState(actual_user_index, input_state);
-
-  // For split screen. A title lets a player into a local game only if that
-  // player is signed in, so players 2 to 4 are signed in as guests when the
-  // title finds a controller of theirs, and the title is told.
-  auto& guests = guest_players();
-  if (guests.Seen(REXCVAR_GET(input_player_per_controller), actual_user_index,
-                  result == X_ERROR_SUCCESS)) {
-    const uint32_t signed_in = guests.SignedIn();
-    std::string who;
-    for (uint32_t player = 0; player < system::xam::GuestPlayers::kPlayers; ++player) {
-      if (signed_in & (1u << player)) {
-        who += ' ';
-        who += static_cast<char>('1' + player);
-      }
-    }
-    REXKRNL_INFO("GEPAD the players signed in are now:{}{}", who,
-                 signed_in > 1 ? " (player 1 has the profile, the others are guests)" : "");
-    // XN_SYS_SIGNINCHANGED
-    REX_KERNEL_STATE()->BroadcastNotification(0x0000000A, signed_in);
-  }
-  return result;
+  return is->GetState(actual_user_index, input_state);
 }
 
 // https://msdn.microsoft.com/en-us/library/windows/desktop/microsoft.directx_sdk.reference.xinputsetstate(v=vs.85).aspx
