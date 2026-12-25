@@ -255,6 +255,48 @@ public class LogBundleTest {
     }
 
     @Test
+    public void sharedBundleHidesAServerNameSetWithItsPort() throws Exception {
+        // The setting may hold "name:port"; the game then logs the name on its own.
+        write(new File(files, "user/ge.toml"),
+                "ge_username = \"Operative7\"\n"
+                + "ge_online_server = \"relay.example.net:2721\"\n");
+        write(new File(files, "ge.log"),
+                "[info] GECFG active ge_online_server = \"relay.example.net:2721\"\n"
+                + "[warning] [ge-online] could not resolve server 'relay.example.net', using loopback\n"
+                + "[info] [ge-online] server relay.example.net:31000\n"
+                + "[info] GEGPU rendered#70\n");
+        File zip = LogBundle.writeForSharing(files, new File(tmp.getRoot(), "cache/share"),
+                "20261225-130000");
+        assertNotNull(zip);
+        for (String name : zipNames(zip)) {
+            assertFalse(name + " names the server",
+                    zipText(zip, name).contains("relay.example.net"));
+        }
+        assertTrue(zipText(zip, "ge.log").contains("could not resolve server"));
+        assertTrue(zipText(zip, "ge.log").contains("GEGPU rendered#70"));
+    }
+
+    @Test
+    public void sharedBundleHidesAValueWrittenWithSpacesOrAComment() throws Exception {
+        write(new File(files, "user/ge.toml"),
+                "ge_username = \" Operative7 \"  # as on the old console\n"
+                + "ge_online_server = relay.example.net   # no quotes, and a note\n");
+        write(new File(files, "ge.log"),
+                "[info] online: joining relay.example.net as Operative7\n"
+                + "[info] GEGPU rendered#70\n");
+        File zip = LogBundle.writeForSharing(files, new File(tmp.getRoot(), "cache/share"),
+                "20261225-130000");
+        assertNotNull(zip);
+        for (String name : zipNames(zip)) {
+            String text = zipText(zip, name);
+            assertFalse(name + " names the player", text.contains("Operative7"));
+            assertFalse(name + " names the server", text.contains("relay.example.net"));
+            assertFalse(name + " keeps the note", text.contains("old console"));
+        }
+        assertTrue(zipText(zip, "ge.log").contains("online: joining"));
+    }
+
+    @Test
     public void keptBundleAlsoLeavesOutWhoThePlayerIsOnline() throws Exception {
         // The bundle written at each start sits in Downloads to be passed on too.
         aSessionWithOnlinePlay();

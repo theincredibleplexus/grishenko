@@ -205,16 +205,10 @@ final class LogBundle {
                         continue;
                     }
                     for (String part : line.substring(at + key.length()).split("->")) {
-                        String value = part.trim();
-                        while (!value.isEmpty() && ":= ".indexOf(value.charAt(0)) >= 0) {
-                            value = value.substring(1);
-                        }
-                        value = value.trim();
-                        if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
-                            value = value.substring(1, value.length() - 1);
-                        }
-                        if (value.length() >= SHORTEST_SEARCHED && !values.contains(value)) {
-                            values.add(value);
+                        for (String value : spellings(part)) {
+                            if (value.length() >= SHORTEST_SEARCHED && !values.contains(value)) {
+                                values.add(value);
+                            }
                         }
                     }
                 }
@@ -222,6 +216,53 @@ final class LogBundle {
         } catch (Throwable t) {
             // unreadable: nothing learned from it
         }
+    }
+
+    /**
+     * The value one side of a settings line gives, in each spelling a log may
+     * have it in: without its quotes, the spaces around it or a note after a
+     * '#', and, for a "name:port", the name on its own as well (a server that
+     * cannot be found is logged by name alone).
+     */
+    static List<String> spellings(String part) {
+        String value = part.trim();
+        while (!value.isEmpty() && ":= ".indexOf(value.charAt(0)) >= 0) {
+            value = value.substring(1);
+        }
+        value = value.trim();
+        if (value.startsWith("\"")) {
+            // Up to the quote that closes it; a backslash keeps the next character.
+            StringBuilder inner = new StringBuilder();
+            for (int i = 1; i < value.length(); i++) {
+                char c = value.charAt(i);
+                if (c == '\\' && i + 1 < value.length()) {
+                    inner.append(value.charAt(++i));
+                } else if (c == '"') {
+                    break;
+                } else {
+                    inner.append(c);
+                }
+            }
+            value = inner.toString();
+        } else {
+            int note = value.indexOf('#');
+            if (note >= 0) {
+                value = value.substring(0, note);
+            }
+        }
+        value = value.trim();
+        List<String> found = new ArrayList<>();
+        if (!value.isEmpty()) {
+            found.add(value);
+        }
+        int colon = value.lastIndexOf(':');
+        if (colon > 0) {
+            String name = value.substring(0, colon).trim();
+            if (!name.isEmpty()) {
+                found.add(name);
+            }
+        }
+        return found;
     }
 
     /**
