@@ -12,12 +12,16 @@
 
 #include <rex/system/export_resolver.h>
 #include <rex/system/kernel_state.h>
+#include <rex/system/xam/guest_players.h>
 
 namespace rex {
 namespace kernel {
 namespace xam {
 
 bool xeXamIsUIActive();
+
+// Players 2 to 4 of a split-screen game (xam_user.cpp).
+system::xam::GuestPlayers& guest_players();
 
 rex::runtime::Export* RegisterExport_xam(rex::runtime::Export* export_entry);
 

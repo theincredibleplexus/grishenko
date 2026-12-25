@@ -11,18 +11,28 @@
 #include <android/keycodes.h>
 #include <jni.h>
 
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 
+#include <rex/cvar.h>
 #include <rex/input/flags.h>
 #include <rex/input/input.h>
+#include <rex/input/pad_slots.h>
 #include <rex/logging.h>
 #include <rex/platform_android_jni.h>
 #include <rex/ui/window_android.h>
 
+
 namespace rex::input::android {
 
 namespace {
+
+uint64_t NowMs() {
+  return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                   std::chrono::steady_clock::now().time_since_epoch())
+                                   .count());
+}
 
 // XInput thumbstick range is [-32768, 32767]; NDK stick axes are [-1, 1].
 int16_t StickToAxis(float v) {
@@ -93,10 +103,15 @@ constexpr uint16_t kDpadMask = X_INPUT_GAMEPAD_DPAD_LEFT | X_INPUT_GAMEPAD_DPAD_
 }  // namespace
 
 AndroidInputDriver::AndroidInputDriver(rex::ui::Window* window, size_t window_z_order)
-    : InputDriver(window, window_z_order) {}
+    : InputDriver(window, window_z_order) {
+  for (uint32_t player = 0; player < PadBank::kPlayers; ++player) {
+    snapshots_[player].store(InputSnapshot{}, std::memory_order_relaxed);
+    connected_[player].store(bank_.Connected(player), std::memory_order_relaxed);
+  }
+}
 
 AndroidInputDriver::~AndroidInputDriver() {
-  if (!jni_cached_) {
+  if (!jni_cached_ && !input_device_cls_) {
     return;
   }
   JNIEnv* env = rex::GetAndroidJniEnv();
@@ -108,6 +123,9 @@ AndroidInputDriver::~AndroidInputDriver() {
   }
   if (eff_cls_global_) {
     env->DeleteGlobalRef(eff_cls_global_);
+  }
+  if (input_device_cls_) {
+    env->DeleteGlobalRef(input_device_cls_);
   }
 }
 
@@ -149,29 +167,36 @@ int32_t AndroidInputDriver::HandleKey(AInputEvent* event) {
   int32_t keycode = AKeyEvent_getKeyCode(event);
 
   // Some controllers deliver the analog triggers as L2/R2 button presses.
-  if (keycode == AKEYCODE_BUTTON_L2 || keycode == AKEYCODE_BUTTON_R2) {
-    uint8_t value = down ? 255 : 0;
-    if (keycode == AKEYCODE_BUTTON_L2) {
-      w_state_.left_trigger = value;
-    } else {
-      w_state_.right_trigger = value;
-    }
-    ++w_state_.packet_number;
-    snapshot_.store(w_state_, std::memory_order_release);
-    return 1;
-  }
-
-  uint16_t bit = KeycodeToButton(keycode);
-  if (!bit) {
+  const bool is_trigger = keycode == AKEYCODE_BUTTON_L2 || keycode == AKEYCODE_BUTTON_R2;
+  const uint16_t bit = is_trigger ? 0 : KeycodeToButton(keycode);
+  if (!is_trigger && !bit) {
     return 0;
   }
-  if (down) {
-    w_state_.buttons |= bit;
-  } else {
-    w_state_.buttons &= ~bit;
+
+  uint32_t seated = PadSlots::kNoPlayer;
+  {
+    std::lock_guard<std::mutex> lock(bank_mutex_);
+    // A press is a player using the controller; letting go is not.
+    InputSnapshot* pad = PadForEvent(event, /*deliberate=*/down, &seated);
+    if (pad) {
+      if (keycode == AKEYCODE_BUTTON_L2) {
+        pad->left_trigger = down ? 255 : 0;
+      } else if (keycode == AKEYCODE_BUTTON_R2) {
+        pad->right_trigger = down ? 255 : 0;
+      } else if (down) {
+        pad->buttons |= bit;
+      } else {
+        pad->buttons &= ~bit;
+      }
+      ++pad->packet_number;
+      Publish();
+    }
   }
-  ++w_state_.packet_number;
-  snapshot_.store(w_state_, std::memory_order_release);
+  if (seated != PadSlots::kNoPlayer) {
+    LogSeated(seated, AInputEvent_getDeviceId(event));
+  }
+  // Taken even when it is nobody's (a controller not seated): left to the
+  // system, a B press would come back as Back.
   return 1;
 }
 
@@ -197,34 +222,172 @@ int32_t AndroidInputDriver::HandleMotion(AInputEvent* event) {
   float hat_x = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_HAT_X, 0);
   float hat_y = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_HAT_Y, 0);
 
-  w_state_.thumb_lx = StickToAxis(lx);
-  w_state_.thumb_ly = StickToAxis(-ly);  // Android Y is down-positive; XInput is up-positive.
-  w_state_.thumb_rx = StickToAxis(rx);
-  w_state_.thumb_ry = StickToAxis(-ry);
-  w_state_.left_trigger = TriggerToByte(lt);
-  w_state_.right_trigger = TriggerToByte(rt);
-  // D-pad reported as a hat axis (controllers that send it as keys go through
-  // HandleKey instead).
-  w_state_.buttons &= ~kDpadMask;
-  if (hat_x < -0.5f) {
-    w_state_.buttons |= X_INPUT_GAMEPAD_DPAD_LEFT;
-  } else if (hat_x > 0.5f) {
-    w_state_.buttons |= X_INPUT_GAMEPAD_DPAD_RIGHT;
+  // A stick, a trigger or the d-pad pushed well off its rest is a player using
+  // the controller; a stick's noise at rest is not.
+  const bool deliberate = IsDeliberatePush(lx) || IsDeliberatePush(ly) || IsDeliberatePush(rx) ||
+                          IsDeliberatePush(ry) || IsDeliberatePush(lt) || IsDeliberatePush(rt) ||
+                          IsDeliberatePush(hat_x) || IsDeliberatePush(hat_y);
+
+  uint32_t seated = PadSlots::kNoPlayer;
+  {
+    std::lock_guard<std::mutex> lock(bank_mutex_);
+    InputSnapshot* pad = PadForEvent(event, deliberate, &seated);
+    if (pad) {
+      pad->thumb_lx = StickToAxis(lx);
+      pad->thumb_ly = StickToAxis(-ly);  // Android Y is down-positive; XInput is up-positive.
+      pad->thumb_rx = StickToAxis(rx);
+      pad->thumb_ry = StickToAxis(-ry);
+      pad->left_trigger = TriggerToByte(lt);
+      pad->right_trigger = TriggerToByte(rt);
+      // D-pad reported as a hat axis (controllers that send it as keys go
+      // through HandleKey instead).
+      pad->buttons &= ~kDpadMask;
+      if (hat_x < -0.5f) {
+        pad->buttons |= X_INPUT_GAMEPAD_DPAD_LEFT;
+      } else if (hat_x > 0.5f) {
+        pad->buttons |= X_INPUT_GAMEPAD_DPAD_RIGHT;
+      }
+      if (hat_y < -0.5f) {
+        pad->buttons |= X_INPUT_GAMEPAD_DPAD_UP;
+      } else if (hat_y > 0.5f) {
+        pad->buttons |= X_INPUT_GAMEPAD_DPAD_DOWN;
+      }
+      ++pad->packet_number;
+      Publish();
+    }
   }
-  if (hat_y < -0.5f) {
-    w_state_.buttons |= X_INPUT_GAMEPAD_DPAD_UP;
-  } else if (hat_y > 0.5f) {
-    w_state_.buttons |= X_INPUT_GAMEPAD_DPAD_DOWN;
+  if (seated != PadSlots::kNoPlayer) {
+    LogSeated(seated, AInputEvent_getDeviceId(event));
   }
-  ++w_state_.packet_number;
-  snapshot_.store(w_state_, std::memory_order_release);
   return 1;
+}
+
+InputSnapshot* AndroidInputDriver::PadForEvent(AInputEvent* event, bool deliberate,
+                                               uint32_t* seated) {
+  if (bank_.SetPerController(REXCVAR_GET(input_player_per_controller))) {
+    Publish();
+  }
+  return bank_.PadFor(AInputEvent_getDeviceId(event),
+                      IsControllerSource(AInputEvent_getSource(event)), deliberate, seated);
+}
+
+void AndroidInputDriver::Publish() {
+  for (uint32_t player = 0; player < PadBank::kPlayers; ++player) {
+    snapshots_[player].store(bank_.pad(player), std::memory_order_release);
+    connected_[player].store(bank_.Connected(player), std::memory_order_release);
+  }
+}
+
+void AndroidInputDriver::TendSeats() {
+  const uint64_t now = NowMs();
+  uint64_t due = next_tend_ms_.load(std::memory_order_relaxed);
+  if (now < due ||
+      !next_tend_ms_.compare_exchange_strong(due, now + 1000, std::memory_order_relaxed)) {
+    return;
+  }
+
+  int32_t devices[PadBank::kPlayers] = {};
+  {
+    std::lock_guard<std::mutex> lock(bank_mutex_);
+    // The setting may have been changed with no controller touched since.
+    if (bank_.SetPerController(REXCVAR_GET(input_player_per_controller))) {
+      Publish();
+    }
+    for (uint32_t player = 0; player < PadBank::kPlayers; ++player) {
+      devices[player] = bank_.DeviceOf(player);
+    }
+  }
+  for (uint32_t player = 0; player < PadBank::kPlayers; ++player) {
+    const int32_t device = devices[player];
+    // Asked outside the lock: it is a call into Java.
+    if (device == 0 || DeviceIsThere(device)) {
+      continue;
+    }
+    bool gone = false;
+    {
+      std::lock_guard<std::mutex> lock(bank_mutex_);
+      gone = bank_.Forget(device) != PadSlots::kNoPlayer;
+      if (gone) {
+        Publish();
+      }
+    }
+    if (gone) {
+      REXLOG_INFO("GEPAD player {}'s controller is gone (device {}): the seat is free", player + 1,
+                  device);
+    }
+  }
+}
+
+bool AndroidInputDriver::CacheDeviceJni(JNIEnv* env) {
+  std::call_once(device_jni_once_, [this, env] {
+    if (env->PushLocalFrame(4) != 0) {
+      return;
+    }
+    jclass local = env->FindClass("android/view/InputDevice");
+    if (local && !env->ExceptionCheck()) {
+      input_device_cls_ = static_cast<jclass>(env->NewGlobalRef(local));
+      m_get_device_ = env->GetStaticMethodID(input_device_cls_, "getDevice",
+                                             "(I)Landroid/view/InputDevice;");
+      m_get_name_ = env->GetMethodID(input_device_cls_, "getName", "()Ljava/lang/String;");
+    }
+    if (env->ExceptionCheck()) {
+      env->ExceptionClear();
+    }
+    env->PopLocalFrame(nullptr);
+  });
+  return input_device_cls_ && m_get_device_ && m_get_name_;
+}
+
+bool AndroidInputDriver::DeviceIsThere(int32_t device_id) {
+  JNIEnv* env = rex::GetAndroidJniEnv();
+  if (!env || !CacheDeviceJni(env) || env->PushLocalFrame(4) != 0) {
+    return true;  // cannot tell: leave the controller its seat
+  }
+  jobject device = env->CallStaticObjectMethod(input_device_cls_, m_get_device_,
+                                               static_cast<jint>(device_id));
+  bool there = device != nullptr;
+  if (env->ExceptionCheck()) {
+    env->ExceptionClear();
+    there = true;
+  }
+  env->PopLocalFrame(nullptr);
+  return there;
+}
+
+std::string AndroidInputDriver::DeviceName(int32_t device_id) {
+  std::string name = "?";
+  JNIEnv* env = rex::GetAndroidJniEnv();
+  if (!env || !CacheDeviceJni(env) || env->PushLocalFrame(4) != 0) {
+    return name;
+  }
+  jobject device = env->CallStaticObjectMethod(input_device_cls_, m_get_device_,
+                                               static_cast<jint>(device_id));
+  if (device && !env->ExceptionCheck()) {
+    jstring text = static_cast<jstring>(env->CallObjectMethod(device, m_get_name_));
+    if (text && !env->ExceptionCheck()) {
+      if (const char* chars = env->GetStringUTFChars(text, nullptr)) {
+        name = chars;
+        env->ReleaseStringUTFChars(text, chars);
+      }
+    }
+  }
+  if (env->ExceptionCheck()) {
+    env->ExceptionClear();
+  }
+  env->PopLocalFrame(nullptr);
+  return name;
+}
+
+void AndroidInputDriver::LogSeated(uint32_t player, int32_t device_id) {
+  REXLOG_INFO("GEPAD player {} is the controller \"{}\" (device {})", player + 1,
+              DeviceName(device_id), device_id);
 }
 
 X_RESULT AndroidInputDriver::GetCapabilities(uint32_t user_index, uint32_t flags,
                                              X_INPUT_CAPABILITIES* out_caps) {
   (void)flags;
-  if (user_index != 0) {
+  if (user_index >= PadBank::kPlayers ||
+      !connected_[user_index].load(std::memory_order_acquire)) {
     return X_ERROR_DEVICE_NOT_CONNECTED;
   }
   if (out_caps) {
@@ -243,15 +406,23 @@ X_RESULT AndroidInputDriver::GetCapabilities(uint32_t user_index, uint32_t flags
 }
 
 X_RESULT AndroidInputDriver::GetState(uint32_t user_index, X_INPUT_STATE* out_state) {
+  if (user_index >= PadBank::kPlayers) {
+    return X_ERROR_DEVICE_NOT_CONNECTED;
+  }
+  if (user_index == 0) {
+    // Player 1 is polled every frame, whoever else is playing.
+    TendSeats();
+  }
   // Report user 0 always connected (like the NOP driver) so the guest doesn't
-  // stall waiting for a controller; state is idle until events arrive.
-  if (user_index != 0) {
+  // stall waiting for a controller; state is idle until events arrive. The
+  // other three are connected while a controller has their seat.
+  if (!connected_[user_index].load(std::memory_order_acquire)) {
     return X_ERROR_DEVICE_NOT_CONNECTED;
   }
   if (out_state) {
-    // Lock-free acquire load: pairs with the release stores in HandleKey/HandleMotion.
+    // Lock-free acquire load: pairs with the release stores in Publish().
     // On AArch64 this compiles to a single LDXP (or LDP with a DMB barrier).
-    InputSnapshot s = snapshot_.load(std::memory_order_acquire);
+    InputSnapshot s = snapshots_[user_index].load(std::memory_order_acquire);
     out_state->packet_number = s.packet_number;
     out_state->gamepad.buttons = s.buttons;
     out_state->gamepad.left_trigger = s.left_trigger;
@@ -337,8 +508,14 @@ void AndroidInputDriver::Vibrate(uint16_t left_motor, uint16_t right_motor) {
 }
 
 X_RESULT AndroidInputDriver::SetState(uint32_t user_index, X_INPUT_VIBRATION* vibration) {
-  if (user_index != 0) {
+  if (user_index >= PadBank::kPlayers ||
+      !connected_[user_index].load(std::memory_order_acquire)) {
     return X_ERROR_DEVICE_NOT_CONNECTED;
+  }
+  if (user_index != 0) {
+    // The one motor this driver can reach is the device's own, which is not
+    // in this player's hands: a hit on player 2 must not shake player 1.
+    return X_ERROR_SUCCESS;
   }
   // Map the XInput motor speeds onto a short device-vibrator pulse. Continuous
   // XInput rumble doesn't map perfectly to Android's one-shot effects; this is a
@@ -353,7 +530,8 @@ X_RESULT AndroidInputDriver::GetKeystroke(uint32_t user_index, uint32_t flags,
                                           X_INPUT_KEYSTROKE* out_keystroke) {
   (void)flags;
   (void)out_keystroke;
-  if (user_index != 0) {
+  if (user_index >= PadBank::kPlayers ||
+      !connected_[user_index].load(std::memory_order_acquire)) {
     return X_ERROR_DEVICE_NOT_CONNECTED;
   }
   return X_ERROR_EMPTY;

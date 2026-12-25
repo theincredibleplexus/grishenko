@@ -11,31 +11,27 @@
  * the app-glue loop pushes events through the AndroidInputSink interface; the
  * guest polls a snapshot lock-free via GetState (acquire load; UI thread writes
  * via release store after each event).
+ *
+ * Every controller plays player 1 unless input_player_per_controller is on;
+ * then each controller that is used gets a player of its own, up to four (see
+ * rex/input/pad_slots.h and pad_bank.h for the rules).
  */
 
 #include <atomic>
 #include <cstdint>
 #include <jni.h>
+#include <mutex>
+#include <string>
 
 #include <rex/input/input_driver.h>
+#include <rex/input/pad_bank.h>
 #include <rex/ui/android_input_sink.h>
 
 namespace rex::input::android {
 
 // Snapshot of XInput controller state published atomically by the UI thread.
-// Packed to exactly 16 bytes so std::atomic<InputSnapshot> is lock-free on
-// AArch64 (uses LDXP/STXP; verified at runtime in Setup()).
-struct InputSnapshot {
-  uint32_t packet_number = 0;
-  uint16_t buttons = 0;
-  uint8_t left_trigger = 0;
-  uint8_t right_trigger = 0;
-  int16_t thumb_lx = 0;
-  int16_t thumb_ly = 0;
-  int16_t thumb_rx = 0;
-  int16_t thumb_ry = 0;
-};
-static_assert(sizeof(InputSnapshot) == 16);
+// 16 bytes, so std::atomic<InputSnapshot> is lock-free on AArch64 (LDXP/STXP).
+using InputSnapshot = rex::input::PadState;
 
 class AndroidInputDriver final : public InputDriver, public rex::ui::AndroidInputSink {
  public:
@@ -62,14 +58,41 @@ class AndroidInputDriver final : public InputDriver, public rex::ui::AndroidInpu
   // Drives the device vibrator via JNI from XInput motor speeds (best-effort).
   void Vibrate(uint16_t left_motor, uint16_t right_motor);
 
-  // Writer-side state: mutated only on the UI thread (HandleKey/HandleMotion).
-  // After every mutation it is release-stored into snapshot_ below.
-  InputSnapshot w_state_{};
+  // The pad this event writes to, or nullptr if it is nobody's. Under
+  // bank_mutex_. `deliberate`: a button pressed or a stick pushed, see
+  // pad_slots.h. `seated` is set to the player the event's device was given a
+  // seat as by this call, or to PadSlots::kNoPlayer.
+  InputSnapshot* PadForEvent(AInputEvent* event, bool deliberate, uint32_t* seated);
+  // Copies what the bank holds to where GetState reads it. Under bank_mutex_.
+  void Publish();
+  // About once a second, from whichever thread polls player 1: follows the
+  // setting if it changed, and lets go of the pad of a controller that is no
+  // longer there (nothing else says so: no event arrives for it).
+  void TendSeats();
+  // InputDevice.getDevice(id): false once the system no longer has it. True
+  // when that cannot be found out.
+  bool DeviceIsThere(int32_t device_id);
+  // The device's name for the log, or "?".
+  std::string DeviceName(int32_t device_id);
+  bool CacheDeviceJni(JNIEnv* env);
+  void LogSeated(uint32_t player, int32_t device_id);
 
-  // Published snapshot: stored (release) by the UI thread after every write;
-  // loaded (acquire) lock-free by the guest poll thread in GetState.
-  // On AArch64 std::atomic<InputSnapshot> is lock-free via LDXP/STXP.
-  std::atomic<InputSnapshot> snapshot_{InputSnapshot{}};
+  // Writer side: the four pads and who sits where. Events (UI thread) and
+  // TendSeats (a guest thread) both change it, under this mutex.
+  std::mutex bank_mutex_;
+  rex::input::PadBank bank_;
+
+  // Published by Publish() after every change; read lock-free by GetState and
+  // the other calls the guest makes.
+  std::atomic<InputSnapshot> snapshots_[rex::input::PadBank::kPlayers];
+  std::atomic<bool> connected_[rex::input::PadBank::kPlayers];
+  std::atomic<uint64_t> next_tend_ms_{0};
+
+  // JNI handles for android.view.InputDevice, cached on first use.
+  std::once_flag device_jni_once_;
+  jclass input_device_cls_ = nullptr;  // NewGlobalRef
+  jmethodID m_get_device_ = nullptr;
+  jmethodID m_get_name_ = nullptr;
 
   // JNI handles cached on the first Vibrate() call (guest thread, single
   // caller).  Global refs kept for process lifetime; released in destructor.

@@ -30,6 +30,11 @@ REXCVAR_DEFINE_STRING(input_backend, "sdl", "Input", "Input backend: sdl, xinput
     .allowed({"sdl", "xinput"});
 
 REXCVAR_DEFINE_BOOL(guide_button, false, "Input", "Enable guide button pass-through");
+
+REXCVAR_DEFINE_BOOL(input_player_per_controller, false, "Input",
+                    "For split screen: each controller that is used plays a player of its own, "
+                    "up to four, and players 2 to 4 are signed in as guests. Off: there is "
+                    "player 1 only, and on Android every controller plays that player");
 namespace rex::input {
 
 namespace {

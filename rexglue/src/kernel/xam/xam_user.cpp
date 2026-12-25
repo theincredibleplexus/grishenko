@@ -36,6 +36,11 @@ namespace xam {
 using namespace rex::system;
 using namespace rex::system::xam;
 
+GuestPlayers& guest_players() {
+  static GuestPlayers players;
+  return players;
+}
+
 i32 XamUserGetXUID_entry(u32 user_index, u32 type_mask, mapped_u64 xuid_ptr) {
   assert_true(type_mask == 1 || type_mask == 2 || type_mask == 3 || type_mask == 4 ||
               type_mask == 7);
@@ -57,6 +62,9 @@ i32 XamUserGetXUID_entry(u32 user_index, u32 type_mask, mapped_u64 xuid_ptr) {
         xuid = user_profile->xuid();
         result = X_E_SUCCESS;
       }
+    } else if (guest_players().IsGuest(user_index)) {
+      xuid = GuestPlayers::Xuid(user_index);
+      result = X_E_SUCCESS;
     }
   } else {
     result = X_E_INVALIDARG;
@@ -71,6 +79,8 @@ u32 XamUserGetSigninState_entry(u32 user_index) {
     if (user_index == 0) {
       const auto& user_profile = REX_KERNEL_STATE()->user_profile();
       signin_state = user_profile->signin_state();
+    } else if (guest_players().IsGuest(user_index)) {
+      signin_state = 1;  // signed in on this console only
     }
   }
   return signin_state;
@@ -92,6 +102,13 @@ i32 XamUserGetSigninInfo_entry(u32 user_index, u32 flags, ppc_ptr_t<X_USER_SIGNI
   }
 
   std::memset(info, 0, sizeof(X_USER_SIGNIN_INFO));
+  if (guest_players().IsGuest(user_index)) {
+    info->xuid = GuestPlayers::Xuid(user_index);
+    info->signin_state = 1;
+    rex::string::util_copy_truncating(info->name, GuestPlayers::Name(user_index),
+                                      rex::countof(info->name));
+    return X_E_SUCCESS;
+  }
   if (user_index) {
     return X_E_NO_SUCH_USER;
   }
@@ -108,6 +125,11 @@ u32 XamUserGetName_entry(u32 user_index, mapped_string buffer, u32 buffer_len) {
     return X_E_INVALIDARG;
   }
 
+  if (guest_players().IsGuest(user_index)) {
+    rex::string::util_copy_truncating(buffer, GuestPlayers::Name(user_index),
+                                      std::min(buffer_len, uint32_t(16)));
+    return X_E_SUCCESS;
+  }
   if (user_index) {
     return X_E_NO_SUCH_USER;
   }
@@ -123,7 +145,8 @@ u32 XamUserGetGamerTag_entry(u32 user_index, mapped_wstring buffer, u32 buffer_l
     return X_E_INVALIDARG;
   }
 
-  if (user_index) {
+  const bool guest = guest_players().IsGuest(user_index);
+  if (user_index && !guest) {
     return X_E_NO_SUCH_USER;
   }
 
@@ -132,7 +155,8 @@ u32 XamUserGetGamerTag_entry(u32 user_index, mapped_wstring buffer, u32 buffer_l
   }
 
   const auto& user_profile = REX_KERNEL_STATE()->user_profile();
-  auto user_name = rex::string::to_utf16(user_profile->name());
+  auto user_name =
+      rex::string::to_utf16(guest ? GuestPlayers::Name(user_index) : user_profile->name());
   rex::string::util_copy_and_swap_truncating(buffer, user_name, std::min(buffer_len, uint32_t(16)));
   return X_E_SUCCESS;
 }
@@ -211,8 +235,12 @@ uint32_t XamUserReadProfileSettingsEx(uint32_t title_id, uint32_t user_index, ui
   // Title ID = 0 means us.
   // 0xfffe07d1 = profile?
 
-  if (!xuids && user_index) {
-    // Only support user 0.
+  // A guest has nothing stored: every setting asked for is answered as never
+  // set, and the title goes by its own defaults.
+  const bool guest = !xuids && guest_players().IsGuest(user_index);
+
+  if (!xuids && user_index && !guest) {
+    // Only user 0 has a profile.
     if (overlapped) {
       REX_KERNEL_STATE()->CompleteOverlappedImmediate(
           REX_KERNEL_MEMORY()->HostToGuestVirtual(overlapped), X_ERROR_NO_SUCH_USER);
@@ -259,7 +287,7 @@ uint32_t XamUserReadProfileSettingsEx(uint32_t title_id, uint32_t user_index, ui
                                             buffer_size, needed_header_size);
   for (uint32_t n = 0; n < setting_count; ++n) {
     uint32_t setting_id = setting_ids[n];
-    auto setting = user_profile->GetSetting(setting_id);
+    auto setting = guest ? nullptr : user_profile->GetSetting(setting_id);
 
     std::memset(out_setting, 0, sizeof(X_USER_PROFILE_SETTING));
     out_setting->from = !setting || !setting->is_set ? 0 : setting->is_title_specific() ? 2 : 1;
@@ -308,8 +336,17 @@ u32 XamUserWriteProfileSettings_entry(u32 title_id, u32 user_index, u32 setting_
     return X_ERROR_INVALID_PARAMETER;
   }
 
+  if (guest_players().IsGuest(user_index)) {
+    // Taken and not kept: a guest has no profile to keep it in.
+    if (overlapped) {
+      REX_KERNEL_STATE()->CompleteOverlappedImmediate(overlapped.guest_address(), X_ERROR_SUCCESS);
+      return X_ERROR_IO_PENDING;
+    }
+    return X_ERROR_SUCCESS;
+  }
+
   if (user_index) {
-    // Only support user 0.
+    // Only user 0 has a profile.
     if (overlapped) {
       REX_KERNEL_STATE()->CompleteOverlappedImmediate(overlapped.guest_address(),
                                                       X_ERROR_NO_SUCH_USER);
@@ -377,7 +414,7 @@ u32 XamUserCheckPrivilege_entry(u32 user_index, u32 mask, mapped_u32 out_value) 
       return X_ERROR_INVALID_PARAMETER;
     }
 
-    if (user_index) {
+    if (user_index && !guest_players().IsGuest(user_index)) {
       return X_ERROR_NO_SUCH_USER;
     }
   }
@@ -480,8 +517,9 @@ u32 XamShowSigninUI_entry(u32 unk, u32 unk_mask) {
 
   // To fix game modes that display a 4 profile signin UI (even if playing
   // alone):
-  // XN_SYS_SIGNINCHANGED
-  REX_KERNEL_STATE()->BroadcastNotification(0x0000000A, 1);
+  // XN_SYS_SIGNINCHANGED, with a bit for every player signed in: player 1 and
+  // the guests of a split-screen game.
+  REX_KERNEL_STATE()->BroadcastNotification(0x0000000A, guest_players().SignedIn());
   // Games seem to sit and loop until we trigger this notification:
   // XN_SYS_UI (off)
   REX_KERNEL_STATE()->BroadcastNotification(0x00000009, 0);

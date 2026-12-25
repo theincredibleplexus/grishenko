@@ -21,12 +21,15 @@ add_executable(unit_tests
     ppc/stack_test.cpp
     system/guest_path_test.cpp
     system/function_dispatcher_test.cpp
+    system/guest_players_test.cpp
     codegen/manifest_test.cpp
     rexglue/migration_scan_test.cpp
     rexglue/ui_test.cpp
     ui/android_back_test.cpp
     ui/touch_tap_latch_test.cpp
     input/vibration_filter_test.cpp
+    input/pad_slots_test.cpp
+    input/pad_bank_test.cpp
     kernel/ge_online_address_test.cpp
     kernel/ge_online_link_test.cpp
     core/guest_socket_names_test.cpp
