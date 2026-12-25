@@ -17,6 +17,7 @@
 
 #include "ge_init.h"  // PPCContext, as the recompiled code is built with it
 #include "ge_gamestate.h"
+#include "ge_gyro.h"
 #include "ge_notice.h"
 
 #include <rex/audio/audio_system.h>
@@ -83,7 +84,7 @@ void Tell(Ask ask, Verdict verdict) {
 // --- the checkpoint itself (the game's main thread only) --------------------
 
 struct OtherThread {
-  Place place;
+  ThreadPlace place;
   PPCContext registers;
 };
 
@@ -158,16 +159,23 @@ Place PlaceOf(rex::system::XThread* thread) {
   return {thread->thread_id(), static_cast<uint32_t>(registers->lr), registers->r1.u32};
 }
 
-// The main thread's stack, frame by frame, from where it is now. The host's
-// own call stack is not copied; it matches the guest's only while this reads
-// the same. The stack's two ends are in the thread's processor block, which
-// r13 points to (X_KPCR: its high end at 0x70, its low end at 0x74).
-std::vector<Place> MainChain(const PPCContext* ctx, const uint8_t* base) {
+// A thread's stack, frame by frame, from where it is now. The host's own call
+// stack is not copied; it matches the guest's only while this reads the same.
+// The stack's two ends are in the thread's processor block, which r13 points
+// to (X_KPCR: its high end at 0x70, its low end at 0x74).
+std::vector<Place> ChainOf(const PPCContext* ctx, const uint8_t* base) {
   const uint32_t pcr = ctx->r13.u32;
   const uint32_t stack_high = LoadWord(base, pcr + 0x70);
   const uint32_t stack_low = LoadWord(base, pcr + 0x74);
   return StackChain(ctx->r1.u32, static_cast<uint32_t>(ctx->lr), stack_low, stack_high,
                     [base](uint32_t address) { return LoadWord(base, address); });
+}
+
+// One of the other threads, stopped: inside its wait or kept as it came out
+// of one, and the way it came there.
+ThreadPlace ThreadPlaceOf(rex::system::XThread* thread, const uint8_t* base) {
+  return {thread->thread_id(), thread->wait_gate_where() == WaitGate::Where::kWaiting,
+          ChainOf(thread->thread_state()->context(), base)};
 }
 
 // --- bringing the game to a stop ---------------------------------------------
@@ -293,8 +301,31 @@ Verdict Save(PPCContext* ctx, uint8_t* base, uint32_t stage) {
   const auto began = SteadyClock::now();
   Stopped stopped;
   std::vector<rex::system::object_ref<rex::system::XThread>> others;
-  if (!Stop(parts, stopped, others)) {
-    return Verdict::kBusy;
+  std::vector<ThreadPlace> places;
+  int looks = 0;
+  for (;;) {
+    ++looks;
+    if (!Stop(parts, stopped, others)) {
+      return Verdict::kBusy;
+    }
+    places.clear();
+    for (const auto& other : others) {
+      places.push_back(ThreadPlaceOf(other.get(), base));
+    }
+    if (AllWaiting(places)) {
+      break;
+    }
+    // A thread kept as it came out of a wait: what the wait gave it is not in
+    // the game's memory and would not come back with it. Let them all run a
+    // moment and look again. What is kept from before stays as it is.
+    Release(parts, stopped);
+    if (looks >= kLoadLooks) {
+      REXKRNL_WARN("GECHECK not saved: after {} looks one of the game's threads was still on "
+                   "its way out of a wait",
+                   looks);
+      return Verdict::kBusy;
+    }
+    std::this_thread::sleep_for(kBetweenLooks);
   }
   const Stopped took = {stopped.sound_ms, stopped.drawing_ms, stopped.threads_ms};
 
@@ -316,6 +347,10 @@ Verdict Save(PPCContext* ctx, uint8_t* base, uint32_t stage) {
     g_kept.room = room;
   }
 
+  // What the game layer has set aside in the game's memory goes back into it
+  // first: the copy is of the game as the player has it.
+  ge::gyro::SettleBeforeCheckpoint(base);
+
   rex::stream::ByteStream stream(g_kept.bytes.get(), g_kept.room);
   parts.memory->SaveCheckpoint(&stream);
   parts.graphics->SaveCheckpoint(&stream);
@@ -326,14 +361,14 @@ Verdict Save(PPCContext* ctx, uint8_t* base, uint32_t stage) {
   }
   g_kept.used = stream.offset();
   std::memcpy(&g_kept.main_registers, ctx, sizeof(PPCContext));
-  g_kept.main_chain = MainChain(ctx, base);
+  g_kept.main_chain = ChainOf(ctx, base);
   g_kept.others.clear();
   g_kept.others.reserve(others.size());
-  for (const auto& other : others) {
+  for (size_t i = 0; i < others.size(); ++i) {
     OtherThread kept;
-    kept.place = PlaceOf(other.get());
-    std::memcpy(&kept.registers, other->thread_state()->context(), sizeof(PPCContext));
-    g_kept.others.push_back(kept);
+    kept.place = places[i];
+    std::memcpy(&kept.registers, others[i]->thread_state()->context(), sizeof(PPCContext));
+    g_kept.others.push_back(std::move(kept));
   }
   g_kept.guest_ticks = rex::chrono::Clock::QueryGuestTickCount();
   g_kept.stage = stage;
@@ -346,11 +381,49 @@ Verdict Save(PPCContext* ctx, uint8_t* base, uint32_t stage) {
       "{}, mission {} of this sitting, {} other threads, main thread {} frames deep",
       g_kept.used >> 20, MsSince(began), took.sound_ms, took.drawing_ms, took.threads_ms, stage,
       g_kept.missions_started, g_kept.others.size(), g_kept.main_chain.size());
+  if (looks > 1) {
+    REXKRNL_INFO("GECHECK saved on look {}: a thread was on its way out of a wait before", looks);
+  }
   for (const OtherThread& other : g_kept.others) {
-    REXKRNL_DEBUG("GECHECK saved: thread {} in a call from {:08X}, stack {:08X}",
-                  other.place.thread_id, other.place.lr, other.place.sp);
+    REXKRNL_DEBUG("GECHECK saved: thread {} in a call from {:08X}, stack {:08X}, {} frames deep",
+                  other.place.thread_id, other.place.chain.front().lr,
+                  other.place.chain.front().sp, other.place.chain.size());
   }
   return Verdict::kOk;
+}
+
+// Says, for the log, which of the game's other threads are not where they were.
+void LogThreads(const std::vector<ThreadPlace>& then, const std::vector<ThreadPlace>& now) {
+  for (const ThreadPlace& was : then) {
+    const ThreadPlace* is = nullptr;
+    for (const ThreadPlace& place : now) {
+      if (place.thread_id == was.thread_id) {
+        is = &place;
+      }
+    }
+    if (!is) {
+      REXKRNL_WARN("GECHECK   thread {} has ended since", was.thread_id);
+    } else if (!(*is == was)) {
+      const Place& top = is->chain.front();
+      const Place& top_then = was.chain.front();
+      REXKRNL_WARN(
+          "GECHECK   thread {} is {} in a call from {:08X} with its stack at {:08X}, {} frames "
+          "deep; it was {} in one from {:08X} at {:08X}, {} frames deep{}",
+          was.thread_id, is->waiting ? "waiting" : "out of its wait", top.lr, top.sp,
+          is->chain.size(), was.waiting ? "waiting" : "out of its wait", top_then.lr, top_then.sp,
+          was.chain.size(),
+          top == top_then && is->waiting == was.waiting ? " (it came there another way)" : "");
+    }
+  }
+  for (const ThreadPlace& is : now) {
+    bool known = false;
+    for (const ThreadPlace& was : then) {
+      known = known || was.thread_id == is.thread_id;
+    }
+    if (!known) {
+      REXKRNL_WARN("GECHECK   thread {} has started since", is.thread_id);
+    }
+  }
 }
 
 // Says, for the log, where the game's threads are not where they were.
@@ -393,20 +466,20 @@ Verdict Load(PPCContext* ctx, uint8_t* base) {
   const auto began = SteadyClock::now();
   // This thread first: it is at its frame point, as it was then, but it must
   // also have come here the same way.
-  const std::vector<Place> chain = MainChain(ctx, base);
+  const std::vector<Place> chain = ChainOf(ctx, base);
   if (chain != g_kept.main_chain) {
     REXKRNL_WARN("GECHECK not loaded: the main thread came to its frame point another way");
     LogPlaces(g_kept.main_chain, chain);
     return Verdict::kBusy;
   }
 
-  std::vector<Place> then;
+  std::vector<ThreadPlace> then;
   for (const OtherThread& other : g_kept.others) {
     then.push_back(other.place);
   }
   Stopped stopped;
   std::vector<rex::system::object_ref<rex::system::XThread>> others;
-  std::vector<Place> now;
+  std::vector<ThreadPlace> now;
   int looks = 0;
   for (;;) {
     ++looks;
@@ -415,9 +488,9 @@ Verdict Load(PPCContext* ctx, uint8_t* base) {
     }
     now.clear();
     for (const auto& other : others) {
-      now.push_back(PlaceOf(other.get()));
+      now.push_back(ThreadPlaceOf(other.get(), base));
     }
-    if (SamePlaces(then, now)) {
+    if (SameThreads(then, now)) {
       break;
     }
     // A thread caught on its way to or from its usual wait. Let them all run
@@ -427,7 +500,7 @@ Verdict Load(PPCContext* ctx, uint8_t* base) {
       REXKRNL_WARN("GECHECK not loaded: after {} looks the game's threads were not where they "
                    "were when the checkpoint was saved",
                    looks);
-      LogPlaces(then, now);
+      LogThreads(then, now);
       return Verdict::kBusy;
     }
     std::this_thread::sleep_for(kBetweenLooks);
@@ -459,6 +532,7 @@ Verdict Load(PPCContext* ctx, uint8_t* base) {
   // goes back with it.
   rex::chrono::Clock::RewindGuestTicks(g_kept.guest_ticks);
   g_missions.PutBack(g_kept.stage);
+  ge::gyro::SettleAfterCheckpoint();
 
   const Stopped took = {stopped.sound_ms, stopped.drawing_ms, stopped.threads_ms};
   Release(parts, stopped);

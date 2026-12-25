@@ -254,3 +254,68 @@ TEST_CASE("gyro: look-ahead that the game turns back on is set aside again and r
   CHECK(write.write);
   CHECK(write.on);
 }
+
+TEST_CASE("gyro: a checkpoint saved while the gyro aims holds the player's own look-ahead",
+          "[gyro]") {
+  using ge::gyro::HoldLookAhead;
+  using ge::gyro::LookAheadWrite;
+  // The game's setting in its memory, which a checkpoint copies and puts back.
+  bool setting = true;  // the player has look-ahead on
+  ge::gyro::LookAheadHold hold;
+  const auto frame = [&](bool counts) {
+    const LookAheadWrite write = HoldLookAhead(hold, counts, setting);
+    if (write.write) {
+      setting = write.on;
+    }
+  };
+  frame(true);  // the gyro aims: set aside
+  REQUIRE_FALSE(setting);
+
+  // Saved now. The player's choice goes back for the copy...
+  const LookAheadWrite before = ge::gyro::BeforeCheckpointSave(hold, setting);
+  if (before.write) {
+    setting = before.on;
+  }
+  const bool copied = setting;
+  CHECK(copied);
+  // ...and the gyro takes it again on its next frame.
+  frame(true);
+  CHECK_FALSE(setting);
+
+  // The watch comes up: put back, nothing held.
+  frame(false);
+  REQUIRE(setting);
+
+  // Loaded: the copy is the game's memory again, and nothing is set aside.
+  setting = copied;
+  ge::gyro::AfterCheckpointLoad(hold);
+  frame(true);
+  CHECK_FALSE(setting);
+  frame(false);
+  CHECK(setting);  // still what the player chose
+}
+
+TEST_CASE("gyro: a checkpoint saved with nothing set aside changes nothing", "[gyro]") {
+  ge::gyro::LookAheadHold hold;
+  CHECK_FALSE(ge::gyro::BeforeCheckpointSave(hold, true).write);
+  CHECK_FALSE(ge::gyro::BeforeCheckpointSave(hold, false).write);
+  CHECK_FALSE(hold.held);
+}
+
+TEST_CASE("gyro: a checkpoint loaded while the gyro aims lets go of what was set aside",
+          "[gyro]") {
+  using ge::gyro::HoldLookAhead;
+  ge::gyro::LookAheadHold hold;
+  // Look-ahead was off as the gyro began; the checkpoint was taken with it on.
+  CHECK_FALSE(HoldLookAhead(hold, true, false).write);
+  REQUIRE(hold.held);
+  ge::gyro::AfterCheckpointLoad(hold);
+  CHECK_FALSE(hold.held);
+  // The next frame the gyro aims takes the loaded setting as the player's.
+  ge::gyro::LookAheadWrite write = HoldLookAhead(hold, true, true);
+  CHECK(write.write);
+  CHECK_FALSE(write.on);
+  write = HoldLookAhead(hold, false, false);
+  CHECK(write.write);
+  CHECK(write.on);
+}

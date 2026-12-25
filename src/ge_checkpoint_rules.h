@@ -104,12 +104,38 @@ struct Place {
   bool operator==(const Place&) const = default;
 };
 
+// One of the game's threads other than the main one: which it is, whether it
+// is inside a wait or was kept as it came out of one, and its stack from where
+// it is now (StackChain: the call it is in first, then its callers).
+struct ThreadPlace {
+  uint32_t thread_id = 0;
+  bool waiting = false;
+  std::vector<Place> chain;
+
+  bool operator==(const ThreadPlace&) const = default;
+};
+
 // A checkpoint puts back the game's memory and its threads' registers, and
-// nothing of the host's own. So it can only be loaded when every thread is
-// standing where it stood when the checkpoint was taken: the same threads, in
-// the same calls, at the same stack depth.
-inline bool SamePlaces(std::vector<Place> then, std::vector<Place> now) {
-  const auto by_thread = [](const Place& a, const Place& b) { return a.thread_id < b.thread_id; };
+// nothing of the host's own: not where a thread is in the host's code, and not
+// what a wait that has ended gave it. So one is saved only with every other
+// thread inside a wait...
+inline bool AllWaiting(const std::vector<ThreadPlace>& threads) {
+  for (const ThreadPlace& thread : threads) {
+    if (!thread.waiting) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// ...and loaded only when each of them stands where it stood then: the same
+// threads, each inside its wait, having come to it the same way. The call a
+// thread is in and the depth of its stack are not enough to tell: two places
+// in one function can wait through the same small function.
+inline bool SameThreads(std::vector<ThreadPlace> then, std::vector<ThreadPlace> now) {
+  const auto by_thread = [](const ThreadPlace& a, const ThreadPlace& b) {
+    return a.thread_id < b.thread_id;
+  };
   std::sort(then.begin(), then.end(), by_thread);
   std::sort(now.begin(), now.end(), by_thread);
   return then == now;

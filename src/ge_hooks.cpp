@@ -2123,6 +2123,39 @@ void ge_mouse_camera(uint8_t* base) {
 // view is turned by as much as the device was, whether or not the aim button
 // is held.
 //
+namespace {
+// The game's own look-ahead, set aside while the gyro aims (HoldLookAhead),
+// and the settings the hold was taken on. The game's thread only.
+ge::gyro::LookAheadHold g_look_ahead_hold;
+uint32_t g_look_ahead_held_at = 0;
+
+void ge_write_look_ahead(uint8_t* base, uint32_t bits_at, uint32_t bits, bool on) {
+  ST32(base, bits_at,
+       on ? (bits | (uint32_t)GE_SET_LookAhead) : (bits & ~(uint32_t)GE_SET_LookAhead));
+  ge::gyro::NoteLookAhead(on);
+}
+}  // namespace
+
+void ge::gyro::SettleBeforeCheckpoint(uint8_t* base) {
+  const uint32_t settings_at = LD32(base, GE_SETTINGS_PTR);
+  if (g_look_ahead_hold.held && settings_at && settings_at == g_look_ahead_held_at) {
+    const uint32_t bits_at = settings_at + GE_SETTINGS_BITS;
+    const uint32_t bits = LD32(base, bits_at);
+    const ge::gyro::LookAheadWrite write = ge::gyro::BeforeCheckpointSave(
+        g_look_ahead_hold, (bits & GE_SET_LookAhead) != 0u);
+    if (write.write) {
+      ge_write_look_ahead(base, bits_at, bits, write.on);
+    }
+  }
+  g_look_ahead_hold = {};
+  g_look_ahead_held_at = 0;
+}
+
+void ge::gyro::SettleAfterCheckpoint() {
+  ge::gyro::AfterCheckpointLoad(g_look_ahead_hold);
+  g_look_ahead_held_at = 0;
+}
+
 // Every frame, also with gyro aiming off: the thread that reads the gyroscope
 // goes by what Wanted answers here, and the game's look-ahead setting has to
 // be put back the frame the gyro stops aiming.
@@ -2151,8 +2184,8 @@ void ge_gyro_camera(uint8_t* base) {
 
   // The game's own look-ahead, set aside while the gyro aims (HoldLookAhead).
   {
-    static ge::gyro::LookAheadHold hold;
-    static uint32_t held_at = 0;  // the settings the hold was taken on
+    ge::gyro::LookAheadHold& hold = g_look_ahead_hold;
+    uint32_t& held_at = g_look_ahead_held_at;
     const uint32_t settings_at = LD32(base, GE_SETTINGS_PTR);
     if (hold.held && settings_at != held_at) {
       hold = {};  // the game has other settings now; there is nothing of ours in them
@@ -2164,9 +2197,7 @@ void ge_gyro_camera(uint8_t* base) {
           ge::gyro::HoldLookAhead(hold, counts, (bits & GE_SET_LookAhead) != 0u);
       held_at = hold.held ? settings_at : 0u;
       if (write.write) {
-        ST32(base, bits_at,
-             write.on ? (bits | (uint32_t)GE_SET_LookAhead) : (bits & ~(uint32_t)GE_SET_LookAhead));
-        ge::gyro::NoteLookAhead(write.on);
+        ge_write_look_ahead(base, bits_at, bits, write.on);
       }
     }
   }

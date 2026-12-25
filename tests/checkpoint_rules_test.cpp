@@ -151,22 +151,58 @@ TEST_CASE("checkpoint: loading one is not another mission", "[checkpoint]") {
 
 TEST_CASE("checkpoint: the game's other threads are where they were, or they are not",
           "[checkpoint]") {
-  const std::vector<Place> then = {{7, 0x821A4B20, 0x701BFEE0}, {9, 0x82366680, 0x7024FF80}};
+  // Each thread: which one, inside its wait, and its stack frame by frame
+  // (the call it is in and its stack's depth, then the same for its callers).
+  const ThreadPlace seven{7, true, {{0, 0x821A4B20, 0x701BFEE0}, {1, 0x821A4000, 0x701BFF60}}};
+  const ThreadPlace nine{9, true, {{0, 0x82366680, 0x7024FF80}}};
+  const std::vector<ThreadPlace> then = {seven, nine};
 
-  CHECK(SamePlaces(then, then));
-  CHECK(SamePlaces({}, {}));
+  CHECK(SameThreads(then, then));
+  CHECK(SameThreads({}, {}));
   // The order they are listed in is nobody's doing.
-  CHECK(SamePlaces(then, {{9, 0x82366680, 0x7024FF80}, {7, 0x821A4B20, 0x701BFEE0}}));
+  CHECK(SameThreads(then, {nine, seven}));
 
   // A thread in the middle of some other call, or deeper in its stack.
-  CHECK_FALSE(SamePlaces(then, {{7, 0x821A4B20, 0x701BFEE0}, {9, 0x82360BC8, 0x7024FF80}}));
-  CHECK_FALSE(SamePlaces(then, {{7, 0x821A4B20, 0x701BFEE0}, {9, 0x82366680, 0x7024FE00}}));
+  CHECK_FALSE(SameThreads(then, {seven, {9, true, {{0, 0x82360BC8, 0x7024FF80}}}}));
+  CHECK_FALSE(SameThreads(then, {seven, {9, true, {{0, 0x82366680, 0x7024FE00}}}}));
   // A thread that has ended since, one that has started since, another in its place.
-  CHECK_FALSE(SamePlaces(then, {{7, 0x821A4B20, 0x701BFEE0}}));
-  CHECK_FALSE(SamePlaces(then, {{7, 0x821A4B20, 0x701BFEE0},
-                                {9, 0x82366680, 0x7024FF80},
-                                {11, 0x82366680, 0x702AFF80}}));
-  CHECK_FALSE(SamePlaces(then, {{7, 0x821A4B20, 0x701BFEE0}, {12, 0x82366680, 0x7024FF80}}));
+  CHECK_FALSE(SameThreads(then, {seven}));
+  CHECK_FALSE(SameThreads(then, {seven, nine, {11, true, {{0, 0x82366680, 0x702AFF80}}}}));
+  CHECK_FALSE(SameThreads(then, {seven, {12, true, {{0, 0x82366680, 0x7024FF80}}}}));
+}
+
+TEST_CASE("checkpoint: a thread in the same call that came there another way is somewhere else",
+          "[checkpoint]") {
+  // Two places in one function wait through the same small function: the call
+  // the thread is in and its stack's depth are the same from either, and only
+  // the way back tells them apart. The host's own stack goes back the way it
+  // came, whatever the game's memory is made to say.
+  const ThreadPlace first{7, true, {{0, 0x82301234, 0x701BFEE0}, {1, 0x821A4000, 0x701BFF60}}};
+  const ThreadPlace second{7, true, {{0, 0x82301234, 0x701BFEE0}, {1, 0x821A4088, 0x701BFF60}}};
+  CHECK_FALSE(SameThreads({first}, {second}));
+  // One caller fewer or more is another way too.
+  const ThreadPlace shorter{7, true, {{0, 0x82301234, 0x701BFEE0}}};
+  CHECK_FALSE(SameThreads({first}, {shorter}));
+}
+
+TEST_CASE("checkpoint: a thread that has come out of its wait is not where it was",
+          "[checkpoint]") {
+  // What a wait gave a thread is the host's to know, and is not put back: a
+  // thread kept as it came out of a wait goes on with a wake-up the game, as
+  // loaded, has not sent yet.
+  const ThreadPlace waiting{7, true, {{0, 0x821A4B20, 0x701BFEE0}}};
+  const ThreadPlace woken{7, false, {{0, 0x821A4B20, 0x701BFEE0}}};
+  CHECK_FALSE(SameThreads({waiting}, {woken}));
+  CHECK_FALSE(SameThreads({woken}, {waiting}));
+}
+
+TEST_CASE("checkpoint: one is saved only with every other thread inside a wait", "[checkpoint]") {
+  const ThreadPlace waiting{7, true, {{0, 0x821A4B20, 0x701BFEE0}}};
+  const ThreadPlace woken{9, false, {{0, 0x82366680, 0x7024FF80}}};
+  CHECK(AllWaiting({}));
+  CHECK(AllWaiting({waiting}));
+  CHECK_FALSE(AllWaiting({waiting, woken}));
+  CHECK_FALSE(AllWaiting({woken}));
 }
 
 TEST_CASE("checkpoint: the player is told what happened in words the display font has",

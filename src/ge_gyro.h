@@ -45,6 +45,12 @@ Turn AsSet(Turn turned, bool aiming);
 // put back (on true).
 void NoteLookAhead(bool on);
 
+// Around a checkpoint (ge_checkpoint.cpp), the game's thread, with the base of
+// the game's memory. Before that memory is copied, the player's own look-ahead
+// goes back into it; after a copy was put back, nothing is set aside any more.
+void SettleBeforeCheckpoint(uint8_t* base);
+void SettleAfterCheckpoint();
+
 namespace detail {
 // What the sensor's thread has added up since last asked; nothing where there
 // is no sensor to read.

@@ -202,4 +202,16 @@ constexpr LookAheadWrite HoldLookAhead(LookAheadHold& hold, bool counts, bool on
   return {put_back, true};
 }
 
+// A checkpoint copies the game's memory, its settings among it. The player's
+// own choice goes back first, so that the copy never holds what the gyro set
+// aside; the gyro takes it again on its next frame. on_now: the game's
+// setting as it stands.
+constexpr LookAheadWrite BeforeCheckpointSave(LookAheadHold& hold, bool on_now) {
+  return HoldLookAhead(hold, /*counts=*/false, on_now);
+}
+
+// A checkpoint was loaded: the game's setting is the player's own again, as
+// it was copied, and nothing of it is set aside.
+constexpr void AfterCheckpointLoad(LookAheadHold& hold) { hold = {}; }
+
 }  // namespace ge::gyro
