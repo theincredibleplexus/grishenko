@@ -29,6 +29,7 @@ add_executable(ge_unit_tests
     heat_rules_test.cpp
     menu_status_test.cpp
     notice_rules_test.cpp
+    online_file_test.cpp
     png_test.cpp
     gyro_rules_test.cpp
     hold_rules_test.cpp

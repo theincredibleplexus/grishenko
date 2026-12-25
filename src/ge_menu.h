@@ -74,6 +74,8 @@ class GeMenuDialog : public rex::ui::ImGuiDialog {
     std::function<void()> request_change_folder;
     // Android: close the game and open the saved games screen.
     std::function<void()> request_saves;
+    // Android: close the game and open the online play screen.
+    std::function<void()> request_online;
     // Save the game's picture as it stands (the app does it between frames).
     std::function<void()> take_screenshot;
     // Android: pack the logs and open the share sheet.

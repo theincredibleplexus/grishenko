@@ -56,6 +56,11 @@ void RequestChangeFolder();
 // not return when it works, for the same reason.
 void RequestSaves();
 
+// Closes the game and opens the online play screen (name, server, on or off).
+// Does not return when it works, for the same reason: what is typed there is
+// read when the game starts.
+void RequestOnline();
+
 // Closes the game's screen, takes it off the recent-apps list and ends the
 // process. Does not return when it works.
 void RequestQuit();
@@ -112,6 +117,7 @@ inline Size ScreenSize() { return {}; }
 inline int ScreenRotation() { return 0; }
 inline void RequestChangeFolder() {}
 inline void RequestSaves() {}
+inline void RequestOnline() {}
 
 #endif
 

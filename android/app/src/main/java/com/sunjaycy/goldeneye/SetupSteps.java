@@ -32,6 +32,8 @@ final class SetupSteps {
         String primaryLabel;
         /** Offer a second button that goes back to the game with the folder as it is. */
         boolean showKeepCurrent;
+        /** There is a folder the game can start from, so online play can be set up too. */
+        boolean showOnline;
         /** False before Android 11. */
         boolean canPickOnDevice;
     }
@@ -77,6 +79,7 @@ final class SetupSteps {
         // Only a folder that works is worth keeping, and only when the player
         // came here by choice.
         s.showKeepCurrent = changeRequested && validFolder;
+        s.showOnline = validFolder;
         s.stepLine = "STEP " + s.current + " OF 3";
         return s;
     }

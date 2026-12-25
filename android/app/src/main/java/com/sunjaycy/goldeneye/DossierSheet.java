@@ -14,12 +14,21 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.os.Build;
+import android.text.InputFilter;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -33,8 +42,9 @@ import android.widget.TextView;
  * red stamps. The in-game menu (src/menu/ge_menu_view.cpp) is the same folder
  * drawn by the game; the colours here are copied from it.
  *
- * <p>A sheet is built top to bottom: {@link #header}, then {@link #step} rows
- * or a {@link #paragraph}, then {@link #detail} and {@link #button}. Sizes are
+ * <p>A sheet is built top to bottom: {@link #header}, then {@link #step} rows,
+ * a {@link #paragraph}, or the form rows {@link #onOff} and {@link #field},
+ * then {@link #detail} and {@link #button}. Sizes are
  * in dp and sp and the whole sheet sits in a scroll view, so a short or narrow
  * screen still shows everything.
  */
@@ -50,6 +60,8 @@ final class DossierSheet {
 
     /** Buttons are at least this tall, so they are easy to hit with a thumb. */
     static final int BUTTON_MIN_HEIGHT_DP = 56;
+    /** How wide the labels of form rows are, so what is set lines up in a column. */
+    private static final int FORM_LABEL_DP = 190;
     /** Below this width the buttons stack and the stamp moves under the steps. */
     private static final int NARROW_BELOW_DP = 700;
 
@@ -59,6 +71,7 @@ final class DossierSheet {
     private final Context ctx;
     private final boolean narrow;
     private final FrameLayout root;
+    private final ScrollView scroll;
     private final LinearLayout page;
     private LinearLayout stepRows;
     private FrameLayout stampSlot;
@@ -78,7 +91,7 @@ final class DossierSheet {
         page.setClipChildren(false);
         page.setClipToPadding(false);
 
-        ScrollView scroll = new ScrollView(ctx);
+        scroll = new ScrollView(ctx);
         scroll.setFillViewport(true);  // the folder is at least as tall as the screen
         scroll.setPadding(dp(12), dp(10), dp(12), dp(12));
         scroll.setClipToPadding(false);
@@ -92,6 +105,44 @@ final class DossierSheet {
     /** The finished sheet, for setContentView. */
     View view() {
         return root;
+    }
+
+    /**
+     * For a sheet with lines to type on: when the keyboard comes up, the
+     * sheet ends at the keyboard's top edge and scrolls the line being typed
+     * into view, whole, instead of being covered or pushed half off screen.
+     *
+     * <p>Android 11 and later. The screens are full screen, and there Android
+     * does not resize a window for the keyboard by itself; from 11 on it says
+     * where the keyboard is and the sheet makes room. Before that the window
+     * slides up just far enough to show the typing (adjustPan in the
+     * manifest), which is what happens if this is never called.
+     */
+    void followKeyboard(Window window) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return;
+        }
+        window.setDecorFitsSystemWindows(false);
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
+                                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(
+                WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            int keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            root.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboard));
+            if (keyboard > 0) {
+                // After the sheet has been laid out at its new height.
+                scroll.post(() -> {
+                    View typing = root.findFocus();
+                    if (typing != null) {
+                        Rect whole = new Rect(0, -dp(10), typing.getWidth(),
+                                              typing.getHeight() + dp(10));
+                        typing.requestRectangleOnScreen(whole, true);
+                    }
+                });
+            }
+            return WindowInsets.CONSUMED;
+        });
     }
 
     /**
@@ -200,6 +251,142 @@ final class DossierSheet {
         page.addView(typed(text, 15, INK), lp);
     }
 
+    // --- form rows ----------------------------------------------------------
+
+    /** Told when the player flips a switch made by {@link #onOff}. */
+    interface OnSwitch {
+        void changed(boolean on);
+    }
+
+    /** A form row: the label on the left, what is set on the right (under it on a narrow screen). */
+    private void formRow(String label, View control, int controlWidth) {
+        LinearLayout r = row();
+        r.setOrientation(narrow ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        r.setGravity(narrow ? Gravity.START : Gravity.CENTER_VERTICAL);
+        TextView name = titled(label, 18, INK);
+        r.addView(name, new LinearLayout.LayoutParams(narrow ? WRAP : dp(FORM_LABEL_DP), WRAP));
+        LinearLayout.LayoutParams cp = narrow
+            ? new LinearLayout.LayoutParams(controlWidth, WRAP)
+            : (controlWidth == MATCH ? new LinearLayout.LayoutParams(0, WRAP, 1f)
+                                     : new LinearLayout.LayoutParams(controlWidth, WRAP));
+        if (narrow) {
+            cp.topMargin = dp(4);
+        }
+        r.addView(control, cp);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        lp.topMargin = dp(10);
+        page.addView(r, lp);
+    }
+
+    /**
+     * A switch: OFF and ON side by side, the one that holds filled in. A press
+     * anywhere on it flips it; with a controller it takes the focus like a
+     * button and A flips it. Returns the switch, for the focus.
+     */
+    View onOff(String label, boolean on, OnSwitch listener) {
+        final LinearLayout pill = row();
+        final TextView off = titled("OFF", 16, INK);
+        final TextView yes = titled("ON", 16, INK);
+        for (TextView half : new TextView[] {off, yes}) {
+            half.setGravity(Gravity.CENTER);
+            half.setMinWidth(dp(84));
+            half.setMinimumWidth(dp(84));
+            half.setMinHeight(dp(BUTTON_MIN_HEIGHT_DP - 12));
+            half.setMinimumHeight(dp(BUTTON_MIN_HEIGHT_DP - 12));
+            pill.addView(half, new LinearLayout.LayoutParams(WRAP, WRAP));
+        }
+        pill.setPadding(dp(6), dp(6), dp(6), dp(6));
+        StateListDrawable look = new StateListDrawable();
+        look.addState(new int[] {android.R.attr.state_focused}, box(PLATE, RED, dp(3), dp(10)));
+        look.addState(new int[] {}, box(PLATE, FOLDER_EDGE, dp(2), dp(10)));
+        pill.setBackground(look);
+        pill.setFocusable(true);
+        pill.setClickable(true);
+        final boolean[] state = {on};
+        final Runnable paint = () -> {
+            // The half that holds is filled: dark for off, red for on.
+            off.setBackground(state[0] ? null : box(INK, INK, 0, dp(6)));
+            off.setTextColor(state[0] ? INK_SOFT : PLATE);
+            yes.setBackground(state[0] ? box(RED, RED, 0, dp(6)) : null);
+            yes.setTextColor(state[0] ? PLATE : INK_SOFT);
+            pill.setContentDescription(label + (state[0] ? ", on" : ", off"));
+        };
+        paint.run();
+        pill.setOnClickListener(v -> {
+            state[0] = !state[0];
+            paint.run();
+            listener.changed(state[0]);
+        });
+        formRow(label, pill, WRAP);
+        return pill;
+    }
+
+    /**
+     * A line to type on, with Android's keyboard. {@code hint} shows while it
+     * is empty. {@code last} says whether the keyboard's action key ends the
+     * typing or moves on to the next line.
+     */
+    EditText field(String label, String value, String hint, int inputType,
+                   InputFilter[] filters, boolean last) {
+        EditText e = new EditText(ctx);
+        e.setTypeface(Branding.typeFont(ctx));
+        e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        e.setTextColor(INK);
+        e.setHintTextColor((INK_SOFT & 0x00FFFFFF) | 0x99000000);
+        e.setHighlightColor(RED_TINT | 0x30000000);
+        e.setSingleLine(true);
+        e.setInputType(inputType);
+        e.setFilters(filters);
+        // The keyboard stays under the sheet instead of taking the whole screen.
+        e.setImeOptions((last ? EditorInfo.IME_ACTION_DONE : EditorInfo.IME_ACTION_NEXT)
+                        | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
+        e.setHint(hint);
+        e.setText(value == null ? "" : value);
+        e.setSelection(e.getText().length());
+        e.setMinHeight(dp(BUTTON_MIN_HEIGHT_DP));
+        e.setMinimumHeight(dp(BUTTON_MIN_HEIGHT_DP));
+        e.setPadding(dp(14), dp(6), dp(14), dp(6));
+        e.setGravity(Gravity.CENTER_VERTICAL);
+        e.setContentDescription(label);
+        StateListDrawable look = new StateListDrawable();
+        look.addState(new int[] {android.R.attr.state_focused}, box(PLATE, RED, dp(3), dp(10)));
+        look.addState(new int[] {}, box(PLATE, FOLDER_EDGE, dp(2), dp(10)));
+        e.setBackground(look);
+        // Up and down go to the row above and below at once. Left to itself a
+        // line of text first sends the cursor to its start or end, and only
+        // the second press leaves it: fine with a keyboard, a stumble with a
+        // controller's d-pad on a line that has no second row.
+        e.setOnKeyListener((v, code, event) -> {
+            if (code != KeyEvent.KEYCODE_DPAD_UP && code != KeyEvent.KEYCODE_DPAD_DOWN) {
+                return false;
+            }
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                View next = v.focusSearch(code == KeyEvent.KEYCODE_DPAD_UP ? View.FOCUS_UP
+                                                                           : View.FOCUS_DOWN);
+                if (next != null) {
+                    next.requestFocus();
+                }
+            }
+            return true;
+        });
+        // The keyboard goes away with the line it was typing on.
+        e.setOnFocusChangeListener((v, has) -> {
+            if (!has) {
+                v.post(() -> {
+                    if (!(root.findFocus() instanceof EditText)) {
+                        InputMethodManager imm = (InputMethodManager)
+                            ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+                        if (imm != null) {
+                            imm.hideSoftInputFromWindow(root.getWindowToken(), 0);
+                        }
+                    }
+                });
+            }
+        });
+        formRow(label, e, MATCH);
+        return e;
+    }
+
     /** The typed line above the buttons: what happened, or what to do next. */
     void detail(String text) {
         ensureFooter();
@@ -257,6 +444,36 @@ final class DossierSheet {
     /** The main button, or null if the sheet has none. */
     View primaryButton() {
         return primary;
+    }
+
+    /**
+     * Start with the focus on {@code first} and not on the main button: for a
+     * form, which is worked through from the top. Android gives the focus to
+     * the view marked as the default when the first controller press arrives,
+     * so the mark is moved as well as the focus.
+     */
+    void focusFirst(View first) {
+        if (primary != null) {
+            primary.setFocusedByDefault(false);
+        }
+        first.setFocusedByDefault(true);
+        first.requestFocus();
+    }
+
+    /**
+     * From {@code last}, down goes to the main button. After the last line of
+     * a form the next thing to do is save it; left to Android, down lands on
+     * whichever button is nearest, which may be the one that throws the
+     * typing away.
+     */
+    void downToPrimary(View last) {
+        if (primary == null) {
+            return;
+        }
+        if (primary.getId() == View.NO_ID) {
+            primary.setId(View.generateViewId());
+        }
+        last.setNextFocusDownId(primary.getId());
     }
 
     /** Put the focus on the main button, so a controller's A button means it. */
@@ -365,6 +582,7 @@ final class DossierSheet {
         this.ctx = ctx;
         this.narrow = false;
         this.root = null;
+        this.scroll = null;
         this.page = null;
     }
 

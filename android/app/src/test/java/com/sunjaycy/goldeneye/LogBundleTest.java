@@ -295,6 +295,57 @@ public class LogBundleTest {
         assertEquals("ge_username (hidden)\r\nvsync = true", zipText(zip, "user/ge.toml"));
     }
 
+    // The online play screen keeps the name and server in a file of its own
+    // (OnlineSettings). With it the game's settings file never names them, so
+    // this file is where a bundle learns what to hide.
+    @Test
+    public void theOnlineScreensFileIsPackedWithItsNameAndServerHidden() throws Exception {
+        write(new File(files, "ge.log"),
+              "i> [ge-online] server play.example.net:31000\n"
+              + "i> lobby: OPERATIVE7 is the host\n");
+        write(new File(files, "ge.prev.log"),
+              "i> [ge-online] server play.example.net:31000\nGEGPU rendered#65\n");
+        write(new File(files, "user/ge_online.txt"),
+              "ge_online_enable=true\nge_username=Operative7\nge_online_server=play.example.net\n");
+        File share = new File(tmp.getRoot(), "share");
+        share.mkdirs();
+
+        File shared = LogBundle.writeForSharing(files, share, "20261225-140000");
+        assertNotNull(shared);
+        assertEquals("ge_online_enable=true\nge_username (hidden)\nge_online_server (hidden)\n",
+                     zipText(shared, "user/ge_online.txt"));
+        assertEquals("i> [ge-online] server (hidden):31000\ni> lobby: (hidden) is the host\n",
+                     zipText(shared, "ge.log"));
+
+        File kept = LogBundle.write(files, out, fallback, "20261225-140001");
+        assertNotNull(kept);
+        assertEquals("ge_online_enable=true\nge_username (hidden)\nge_online_server (hidden)\n",
+                     zipText(kept, "user/ge_online.txt"));
+        assertEquals("i> [ge-online] server (hidden):31000\nGEGPU rendered#65\n",
+                     zipText(kept, "ge.prev.log"));
+    }
+
+    // "address:port" is one setting, but the game's log writes the two parts
+    // apart as well as together.
+    @Test
+    public void aServerTypedWithItsPortIsHiddenWithoutThePortToo() throws Exception {
+        write(new File(files, "ge.log"),
+              "i> [ge-online] server play.example.net:2721\n"
+              + "w> [ge-online] could not resolve server 'play.example.net', using loopback\n"
+              + "i> port 2721 is not private on its own\n");
+        write(new File(files, "user/ge_online.txt"),
+              "ge_online_enable=true\nge_username=Operative7\nge_online_server=play.example.net:2721\n");
+        File share = new File(tmp.getRoot(), "share");
+        share.mkdirs();
+
+        File shared = LogBundle.writeForSharing(files, share, "20261225-140002");
+        assertNotNull(shared);
+        String log = zipText(shared, "ge.log");
+        assertFalse(log, log.contains("play.example.net"));
+        assertTrue(log, log.contains("could not resolve server '(hidden)', using loopback"));
+        assertTrue(log, log.contains("i> port 2721 is not private on its own"));
+    }
+
     @Test
     public void hidingLeavesOrdinaryLinesAlone() {
         java.util.List<String> values = Arrays.asList("Operative7", "play.example.net");

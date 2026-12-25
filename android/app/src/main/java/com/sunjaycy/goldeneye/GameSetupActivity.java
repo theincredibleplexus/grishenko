@@ -400,6 +400,15 @@ public class GameSetupActivity extends Activity {
                 launchGame(false);
             });
         }
+        if (s.showOnline) {
+            page.button("ONLINE PLAY", false, v -> {
+                ShellLog.i(TAG, "online play screen opened from the setup screen");
+                Intent online = new Intent(this, OnlineActivity.class);
+                online.putExtra(EXTRA_CHANGE_FOLDER, changing);
+                startActivity(online);
+                finish();
+            });
+        }
         page.button(s.primaryLabel, true, v -> {
             if (s.current == 3) {
                 launchGame(true);

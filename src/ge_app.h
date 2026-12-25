@@ -42,6 +42,7 @@
 #include "ge_gpu_wait.h"
 #include "ge_heat.h"
 #include "ge_notice.h"
+#include "ge_online_file.h"
 #include "ge_screenshot.h"
 #include "ge_gyro.h"
 #include "ge_rumble.h"
@@ -196,6 +197,14 @@ class GeApp : public rex::ReXApp {
     if (!android_game_root_note_.empty()) {
       REXKRNL_INFO("GEGAMEROOT {}", android_game_root_note_);
     }
+#endif
+#if defined(__ANDROID__)
+    // What the online play screen saved: on or off, the name, the server (see
+    // ge_online_file.h). Before the pushed file below, which keeps the last
+    // word. Android only: a desktop has these as rows of its own menu, saved
+    // with the rest of its settings, and a file that overrode those rows at
+    // every start would make them look broken.
+    ApplyOnlineFile(user_data_root() / ge::onlinefile::kFileName);
 #endif
     // Last, so a pushed file can override every default set in
     // OnConfigurePaths above. See ApplyCvarOverrides for why this exists.
@@ -543,6 +552,46 @@ class GeApp : public rex::ReXApp {
     REXKRNL_INFO("GECVAR applied {} override(s) from {}", applied, file.string());
   }
 
+#if defined(__ANDROID__)
+  // Applies what the online play screen saved. The file is three short lines;
+  // only its first few thousand bytes are looked at, and of those only the
+  // three settings that screen owns (ge::onlinefile::Parse). Each is logged
+  // under its setting's name, which is what keeps it out of a shared log
+  // bundle (LogBundle hides a line from the name on).
+  static void ApplyOnlineFile(const std::filesystem::path& file) {
+    std::error_code ec;
+    if (!std::filesystem::exists(file, ec) || ec) {
+      REXKRNL_INFO("GEONLINE nothing saved by the online play screen ({})", file.string());
+      return;
+    }
+    std::ifstream in(file, std::ios::binary);
+    if (!in) {
+      REXKRNL_WARN("GEONLINE the online play screen's file could not be opened: {}",
+                   file.string());
+      return;
+    }
+    std::string text(4096, '\0');
+    in.read(text.data(), static_cast<std::streamsize>(text.size()));
+    text.resize(static_cast<size_t>(in.gcount()));
+    const std::vector<ge::onlinefile::Setting> settings = ge::onlinefile::Parse(text);
+    int applied = 0;
+    for (const ge::onlinefile::Setting& s : settings) {
+      // For this run only, as for a pushed override: the screen's file is
+      // where these are kept, not ge.toml.
+      const bool ok = REXCVAR_GET(ge_save_baseline)
+                          ? rex::cvar::SetSessionOverride(s.name, s.value)
+                          : rex::cvar::SetFlagByName(s.name, s.value);
+      if (ok) {
+        REXKRNL_INFO("GEONLINE from the online play screen: {}={}", s.name, s.value);
+        ++applied;
+      } else {
+        REXKRNL_WARN("GEONLINE not taken by the game: {}={}", s.name, s.value);
+      }
+    }
+    REXKRNL_INFO("GEONLINE {} setting(s) taken from the online play screen", applied);
+  }
+#endif
+
   // Create/destroy the passive overlays to match their cvars. An ImGuiDialog's
   // existence is what registers the ImGui drawer with the presenter, and ANY
   // registered UI drawer forces presents onto the UI thread
@@ -652,6 +701,12 @@ class GeApp : public rex::ReXApp {
       app_context().CallInUIThreadDeferred([this] {
         ge::shell::RequestSaves();  // does not return when it works
         LeaveGame("saved games screen");
+      });
+    };
+    cb.request_online = [this] {
+      app_context().CallInUIThreadDeferred([this] {
+        ge::shell::RequestOnline();  // does not return when it works
+        LeaveGame("online play screen");
       });
     };
     cb.take_screenshot = [this] {

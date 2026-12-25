@@ -94,6 +94,19 @@ public class SetupStepsTest {
         assertTrue(s.showKeepCurrent);
     }
 
+    // Online play needs nothing from the game files, but a button for it
+    // beside "allow access" or "choose folder" would be one more thing to get
+    // past on the way to a first start.
+    @Test
+    public void onlinePlayIsOfferedOnceThereIsAFolderTheGameCanStartFrom() {
+        assertTrue(SetupSteps.of(ANDROID_14, true, true, false, false).showOnline);
+        assertTrue(SetupSteps.of(ANDROID_14, true, true, false, true).showOnline);
+        assertFalse(SetupSteps.of(ANDROID_14, true, false, false, false).showOnline);
+        assertFalse(SetupSteps.of(ANDROID_14, true, false, true, false).showOnline);
+        assertFalse(SetupSteps.of(ANDROID_14, false, false, false, false).showOnline);
+        assertFalse(SetupSteps.of(ANDROID_10, false, false, false, false).showOnline);
+    }
+
     @Test
     public void everyLabelDrawnInTheDisplayFontIsCoveredByIt() {
         State[] all = {
