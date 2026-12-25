@@ -137,6 +137,16 @@ constexpr Device kBackKeyDevice =
 
 }  // namespace
 
+void GeMenuDialog::NoteStartValues() {
+  auto& values = StartValues();
+  for (const std::string& name : ge::menu::RestartSettings(ge::menu::DefaultLayout())) {
+    if (name.empty() || name[0] == '@') {
+      continue;  // given its meaning by the menu, not a setting of the game's
+    }
+    values.emplace(name, rex::cvar::GetFlagByName(name));
+  }
+}
+
 // --- the menu's settings, connected to the game's -----------------------------
 
 class GeMenuDialog::Settings final : public ge::menu::SettingsPort {

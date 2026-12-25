@@ -68,6 +68,11 @@ void Rumble(int left, int right, int with);
 // cannot be asked.
 bool GameOnScreen();
 
+// How hot Android says the device is (PowerManager.THERMAL_STATUS_*: 0 none,
+// 1 light, 2 moderate, 3 severe, up to 6), or -1 where it cannot say. Any
+// thread.
+int HeatStatus();
+
 #else
 
 inline void SetAwayHandler(std::function<void(bool)>) {}
@@ -76,6 +81,7 @@ inline void SetMenuOpen(bool) {}
 inline void RequestQuit() {}
 inline void Rumble(int, int, int) {}
 inline bool GameOnScreen() { return true; }
+inline int HeatStatus() { return -1; }
 inline std::vector<int> RefreshRates() { return {}; }
 struct Size {
   int width = 0;

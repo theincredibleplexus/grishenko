@@ -25,6 +25,9 @@ set(GE_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../src")
 
 add_executable(ge_unit_tests
     gpu_wait_rules_test.cpp
+    frame_limit_test.cpp
+    heat_rules_test.cpp
+    notice_rules_test.cpp
     gyro_rules_test.cpp
     hold_rules_test.cpp
     menu_image_test.cpp

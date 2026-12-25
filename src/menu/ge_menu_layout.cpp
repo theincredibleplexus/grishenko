@@ -140,6 +140,15 @@ constexpr Option kSharpness[] = {
     {"x3", {{"resolution_scale", "3"}}},
 };
 
+// What a handheld really draws. On Android the window size changes nothing (the
+// game draws 1280 x 720 whatever it says), so its resolution row is the scale,
+// named by the size that comes out. Three times is left off: twice already
+// runs an Odin 3 Portal at about 45 frames a second.
+constexpr Option kDrawnAt[] = {
+    {"1280 x 720", {{"resolution_scale", "1"}}},
+    {"2560 x 1440", {{"resolution_scale", "2"}}},
+};
+
 constexpr Option kAntiAliasing[] = {
     {"OFF", {{"swap_post_effect", "none"}}},
     {"FXAA", {{"swap_post_effect", "fxaa"}}},
@@ -158,14 +167,6 @@ constexpr Option kGraphicsApi[] = {
     {"AUTOMATIC", {{"gpu", "auto"}}},
     {"DIRECT3D 12", {{"gpu", "d3d12"}}},
     {"VULKAN", {{"gpu", "vulkan"}}},
-};
-
-constexpr Option kFrameLimit[] = {
-    {"30 FPS", {{"max_fps", "30"}}},   {"60 FPS", {{"max_fps", "60"}}},
-    {"90 FPS", {{"max_fps", "90"}}},   {"120 FPS", {{"max_fps", "120"}}},
-    {"144 FPS", {{"max_fps", "144"}}}, {"165 FPS", {{"max_fps", "165"}}},
-    {"180 FPS", {{"max_fps", "180"}}}, {"240 FPS", {{"max_fps", "240"}}},
-    {"300 FPS", {{"max_fps", "300"}}}, {"UNCAPPED", {{"max_fps", "0"}}},
 };
 
 constexpr Option kTouchShow[] = {
@@ -203,13 +204,19 @@ constexpr Row kSoundRows[] = {
 
 constexpr Row kPictureRows[] = {
     Choice("picture.resolution", "RESOLUTION", "window_width", kResolution,
-           "The size the game is drawn at. Higher is sharper and works the device harder. "
-           "Needs a restart.",
-           kAll, true),
+           "The size of the game's window and picture. Needs a restart.", kDesktop, true),
     Choice("picture.sharpness", "SHARPNESS", "resolution_scale", kSharpness,
            "Draws the picture at 2 or 3 times the resolution, then shrinks it. Much heavier. "
            "Needs a restart.",
-           kAll, true),
+           kDesktop, true),
+    Choice("picture.drawn", "RESOLUTION", "resolution_scale", kDrawnAt,
+           "The size the game is drawn at before it is fitted to the screen. The larger is "
+           "sharper, far heavier and runs hot. Needs a restart.",
+           kAndroid, true),
+    Toggle("picture.heat", "LOWER RESOLUTION WHEN HOT", "ge_heat_step_down",
+           "If the device stays hot at the larger resolution, the game goes back to 1280 x 720 "
+           "from its next start and says so.",
+           kAndroid),
     Choice("picture.antialiasing", "ANTI ALIASING", "swap_post_effect", kAntiAliasing,
            "Smooths jagged edges. Applies at once."),
     Choice("picture.textures", "TEXTURE SHARPNESS", "anisotropic_override", kTextureSharpness,
@@ -415,8 +422,6 @@ constexpr Row kAdvancedRows[] = {
            kAndroid),
     Toggle("game.advanced.vsync", "V SYNC", "vsync",
            "Matches frames to the screen to stop tearing."),
-    Choice("game.advanced.frame_limit", "FRAME LIMIT", "max_fps", kFrameLimit,
-           "Ignored while V Sync is on. The game runs at 60 at most."),
     Toggle("game.advanced.calm_wait", "REST BETWEEN FRAMES", "ge_calm_wait",
            "While it waits for each picture the game sleeps in short steps instead of keeping "
            "a processor core busy. Less heat, longer battery, the same picture."),
@@ -535,6 +540,30 @@ std::vector<OptionView> OptionsFor(const Row& row, const Env& env) {
   } else if (setting == "@picture_style") {
     for (size_t i = 0; i < env.picture_styles.size(); ++i) {
       out.push_back({Upper(env.picture_styles[i]), {{row.setting, std::to_string(i)}}});
+    }
+  }
+  return out;
+}
+
+std::vector<std::string> RestartSettings(const Layout& layout) {
+  std::vector<std::string> out;
+  const auto add = [&out](const char* name) {
+    if (name != nullptr && *name != '\0' &&
+        std::find(out.begin(), out.end(), std::string_view(name)) == out.end()) {
+      out.emplace_back(name);
+    }
+  };
+  for (const Page& page : layout.pages) {
+    for (const Row& row : page.rows) {
+      if (!row.restart) {
+        continue;
+      }
+      add(row.setting);
+      for (const Option& option : row.options) {
+        for (const Assign& assign : option.set) {
+          add(assign.name);
+        }
+      }
     }
   }
   return out;

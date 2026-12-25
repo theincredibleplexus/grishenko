@@ -12,6 +12,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
 import android.util.TypedValue;
@@ -377,6 +378,24 @@ public class GoldenEyeActivity extends NativeActivity {
     public void setMenuOpen(boolean open) {
         menuOpen = open;
         runOnUiThread(this::updateTouchControls);
+    }
+
+    /**
+     * How hot Android says the device is (PowerManager.THERMAL_STATUS_*: 0 none
+     * to 6 shutdown), or -1 where it cannot say (before Android 10). Called
+     * from native code (ge::shell::HeatStatus) every few seconds by the thread
+     * that decides whether the larger resolution has to be given up.
+     */
+    public int heatStatus() {
+        try {
+            if (Build.VERSION.SDK_INT < 29) {
+                return -1;
+            }
+            PowerManager power = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            return power != null ? power.getCurrentThermalStatus() : -1;
+        } catch (Throwable t) {
+            return -1;
+        }
     }
 
     /**

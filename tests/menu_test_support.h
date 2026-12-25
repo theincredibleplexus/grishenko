@@ -62,6 +62,13 @@ inline Env HandheldEnv() {
   return e;
 }
 
+// A handheld whose game offers ten picture styles: the menu's one long list.
+inline Env TenStylesEnv() {
+  Env e = HandheldEnv();
+  e.picture_styles = {"Off", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"};
+  return e;
+}
+
 inline int IndexOf(const Menu& menu, std::string_view id) {
   const std::vector<RowView> rows = menu.rows();
   for (size_t i = 0; i < rows.size(); ++i) {

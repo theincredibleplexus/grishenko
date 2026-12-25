@@ -123,6 +123,11 @@ const Page* FindPage(const Layout& layout, std::string_view id);
 bool Visible(const Row& row, const Env& env);
 std::vector<OptionView> OptionsFor(const Row& row, const Env& env);
 
+// Every setting that only takes effect at a start: the settings of the rows
+// marked restart, each named once, whatever platform shows the row. The game
+// notes their values when it starts (GeMenuDialog::NoteStartValues).
+std::vector<std::string> RestartSettings(const Layout& layout);
+
 // Whether the display font can draw this text. It has letters, digits, space,
 // '*' and '+' and nothing else; anything it cannot draw goes to the typewriter
 // font instead.

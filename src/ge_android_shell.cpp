@@ -126,6 +126,15 @@ Size ScreenSize() {
   return {values[0], values[1]};
 }
 
+int HeatStatus() {
+  ActivityCall call("heat status", "heatStatus", "()I");
+  if (!call.ready()) {
+    return -1;
+  }
+  const jint status = call.env()->CallIntMethod(call.activity(), call.method());
+  return status >= 0 && status <= 6 ? static_cast<int>(status) : -1;
+}
+
 int ScreenRotation() {
   ActivityCall call("screen rotation", "screenRotation", "()I");
   if (!call.ready()) {

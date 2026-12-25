@@ -38,7 +38,10 @@
 #include "ge_input_map.h"
 #include "ge_replay.h"
 #include "ge_touchpad.h"
+#include "ge_frame_limit.h"
 #include "ge_gpu_wait.h"
+#include "ge_heat.h"
+#include "ge_notice.h"
 #include "ge_gyro.h"
 #include "ge_rumble.h"
 #include "ge_wheel.h"
@@ -197,6 +200,17 @@ class GeApp : public rex::ReXApp {
     // OnConfigurePaths above. See ApplyCvarOverrides for why this exists.
     ApplyCvarOverrides(user_data_root() / "ge_cvars.txt");
 
+    // A frame limit below 60 from an older build's menu: see ge_frame_limit.h.
+    // 60 is this build's default, so the old line leaves the file at the next
+    // save.
+    const int saved_limit = std::atoi(rex::cvar::GetFlagByName("max_fps").c_str());
+    const int frame_limit = ge::SafeFrameLimit(saved_limit);
+    if (frame_limit != saved_limit) {
+      rex::cvar::SetFlagByName("max_fps", std::to_string(frame_limit));
+      REXKRNL_WARN("GECFG frame limit {} raised to {}: below 60 the game runs in slow motion",
+                   saved_limit, frame_limit);
+    }
+
     // Session header: which build this is and which settings are in effect, so
     // a log on its own answers "what was running?".
     REXKRNL_INFO("GEDIAG session app=\"{} {}\" build=\"{}\"", GE_APP_NAME, GE_APP_VERSION,
@@ -229,6 +243,15 @@ class GeApp : public rex::ReXApp {
       }
     }
     settings_snapshot_ = rex::cvar::SnapshotValues();
+  }
+
+  // The device stayed hot while the game drew at the larger resolution: the
+  // smaller one from the next start, saved now, and a word to the player. The
+  // menu then shows its restart row like after any such change. See ge_heat.h.
+  void StepDownForHeat() {
+    rex::cvar::SetFlagByName("resolution_scale", "1");
+    PersistConfigLogged();
+    ge::notice::Show("DEVICE HOT", "RESOLUTION GOES BACK TO 1280 X 720 AT THE NEXT START");
   }
 
   // Save settings, leaving a trail in the log of what changed since the last
@@ -315,6 +338,9 @@ class GeApp : public rex::ReXApp {
     // is put up and taken down on this one.
     ge::wheel::SetChangeHandler(
         [this] { app_context().CallInUIThreadDeferred([this] { UpdateWheel(); }); });
+    // A line put up over the game, or gone again: the same.
+    ge::notice::SetChangeHandler(
+        [this] { app_context().CallInUIThreadDeferred([this] { UpdateNotice(); }); });
     ge::InitMouseLook();  // attach the cross-platform mouse/keyboard look listener
     drawer_ = drawer;
     UpdateOverlayRegistration();  // overlays exist only while their cvar is on
@@ -346,7 +372,10 @@ class GeApp : public rex::ReXApp {
     rex::ui::UnregisterBind("bind_fps_reset");
     fps_overlay_.reset();
     ge::wheel::SetChangeHandler(nullptr);
+    ge::notice::SetChangeHandler(nullptr);
+    ge::heat::Stop();
     wheel_.reset();
+    notice_.reset();
     // Tear the secondary surface down on the UI thread before the drawer/graphics
     // go away.
     ge::DualScreen::Get().Shutdown();
@@ -372,6 +401,10 @@ class GeApp : public rex::ReXApp {
     ge::rumble::Init();
     ge::gyro::Start();
     ge::gpuwait::Start();
+    GeMenuDialog::NoteStartValues();
+    ge::heat::Start([this] {
+      app_context().CallInUIThreadDeferred([this] { StepDownForHeat(); });
+    });
 
     // Install the input record/replay/bench harness before the guest starts
     // polling gamepad state. quit_requester mirrors the pause menu's on_quit
@@ -534,6 +567,14 @@ class GeApp : public rex::ReXApp {
     const bool want = ge::wheel::GetView().open && !menu_;
     if (want && !wheel_) wheel_ = std::make_unique<ge::WheelDialog>(drawer_);
     if (!want && wheel_) wheel_.reset();
+  }
+
+  // The same for a line put up over the game (ge_notice.h).
+  void UpdateNotice() {
+    if (!drawer_) return;
+    const bool want = ge::notice::Showing();
+    if (want && !notice_) notice_ = std::make_unique<ge::NoticeDialog>(drawer_);
+    if (!want && notice_) notice_.reset();
   }
 
   // The controller's menu button: open the menu, or close it outright.
@@ -727,5 +768,6 @@ class GeApp : public rex::ReXApp {
   std::unique_ptr<ge::PostFxOverlay> postfx_;       // filter layer (alive only while enabled)
   std::unique_ptr<ge::FpsOverlay> fps_overlay_;     // guest-FPS readout (alive only while enabled)
   std::unique_ptr<ge::WheelDialog> wheel_;          // the weapon wheel (alive only while it is open)
+  std::unique_ptr<ge::NoticeDialog> notice_;        // a line over the game (alive only while it shows)
   static inline bool ge_perf_csv_on_ = false;       // perf-CSV capture running?
 };

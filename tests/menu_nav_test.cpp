@@ -202,10 +202,10 @@ TEST_CASE("nav: accept on a choice opens its list; accept picks, back cancels", 
 
 TEST_CASE("nav: a long list scrolls to keep its selection in view", "[nav]") {
   FakeSettings s;
-  s.v["max_fps"] = "30";
+  s.v["@picture_style"] = "0";
   FakeActions a;
-  Menu menu(DefaultLayout(), HandheldEnv(), s, a);
-  REQUIRE(Select(menu, "game.advanced.frame_limit"));
+  Menu menu(DefaultLayout(), TenStylesEnv(), s, a);
+  REQUIRE(Select(menu, "picture.style"));
   menu.Handle(Input::kAccept, kPad);
   REQUIRE(menu.mode() == Menu::Mode::kList);
   REQUIRE(menu.list().size() == 10);
@@ -217,7 +217,7 @@ TEST_CASE("nav: a long list scrolls to keep its selection in view", "[nav]") {
   CHECK(menu.list_selected() == 9);
   CHECK(menu.list_top() == 4);
   menu.Handle(Input::kAccept, kPad);
-  CHECK(s.v["max_fps"] == "0");
+  CHECK(s.v["@picture_style"] == "9");
 }
 
 TEST_CASE("nav: a slider moves by its step and stops at its ends", "[nav]") {
@@ -344,7 +344,7 @@ TEST_CASE("nav: the restart row comes and goes", "[nav]") {
   s.v["resolution_scale"] = "1";
   FakeActions a;
   Menu menu(DefaultLayout(), HandheldEnv(), s, a);
-  REQUIRE(Select(menu, "picture.sharpness"));
+  REQUIRE(Select(menu, "picture.drawn"));
   CHECK_FALSE(menu.restart_pending());
   CHECK_FALSE(menu.rows()[0].restart_row);
 
@@ -353,7 +353,7 @@ TEST_CASE("nav: the restart row comes and goes", "[nav]") {
   CHECK(menu.restart_pending());
   REQUIRE(menu.rows()[0].restart_row);
   CHECK(menu.rows()[0].label == "RESTART TO APPLY");
-  CHECK(std::string(Selected(menu).row->id) == "picture.sharpness");  // still on the row it was on
+  CHECK(std::string(Selected(menu).row->id) == "picture.drawn");  // still on the row it was on
 
   // It shows on the section's sub-pages too, and not in other sections.
   REQUIRE(Select(menu, "picture.adjust.on"));
@@ -362,17 +362,17 @@ TEST_CASE("nav: the restart row comes and goes", "[nav]") {
   CHECK_FALSE(menu.rows()[0].restart_row);
   CHECK(menu.restart_pending());  // still owed; the row is shown where the change was made
 
-  REQUIRE(Select(menu, "picture.sharpness"));
+  REQUIRE(Select(menu, "picture.drawn"));
   MoveTo(menu, 0);
   menu.Handle(Input::kAccept, kPad);
   CHECK(a.done == std::vector<ActionId>{ActionId::kRestart});
 
-  REQUIRE(Select(menu, "picture.sharpness"));
+  REQUIRE(Select(menu, "picture.drawn"));
   menu.Handle(Input::kLeft, kPad);
   CHECK(s.v["resolution_scale"] == "1");
   CHECK_FALSE(menu.restart_pending());
   CHECK_FALSE(menu.rows()[0].restart_row);
-  CHECK(std::string(Selected(menu).row->id) == "picture.sharpness");
+  CHECK(std::string(Selected(menu).row->id) == "picture.drawn");
 }
 
 TEST_CASE("nav: a saved value that is not a listed choice is shown as it is", "[nav]") {
@@ -381,7 +381,7 @@ TEST_CASE("nav: a saved value that is not a listed choice is shown as it is", "[
   s.v["window_height"] = "768";
   s.v["swap_post_effect"] = "weird";
   FakeActions a;
-  Menu menu(DefaultLayout(), HandheldEnv(), s, a);
+  Menu menu(DefaultLayout(), DesktopEnv(), s, a);  // the window size is a desktop row
   REQUIRE(Select(menu, "picture.resolution"));
   CHECK(Selected(menu).value == "1366 x 768");
   CHECK(s.sets == 0);
@@ -403,6 +403,23 @@ TEST_CASE("nav: a saved value that is not a listed choice is shown as it is", "[
   CHECK(Selected(menu).value == "weird");
   menu.Handle(Input::kRight, kPad);  // not a number: the first choice
   CHECK(s.v["swap_post_effect"] == "none");
+}
+
+TEST_CASE("nav: a handheld with a scale not on its list shows it and steps to a listed one",
+          "[nav]") {
+  FakeSettings s;
+  s.v["resolution_scale"] = "3";  // set by hand in the settings file
+  FakeActions a;
+  Menu menu(DefaultLayout(), HandheldEnv(), s, a);
+  REQUIRE(Select(menu, "picture.drawn"));
+  CHECK(Selected(menu).value == "3");
+  CHECK(s.sets == 0);
+  menu.Handle(Input::kLeft, kPad);  // to the listed one nearest it
+  CHECK(s.v["resolution_scale"] == "2");
+  CHECK(Selected(menu).value == "2560 x 1440");
+  menu.Handle(Input::kLeft, kPad);
+  CHECK(s.v["resolution_scale"] == "1");
+  CHECK(Selected(menu).value == "1280 x 720");
 }
 
 TEST_CASE("nav: a screen refresh the screen does not offer is shown as it is", "[nav]") {
@@ -583,10 +600,10 @@ TEST_CASE("nav: the last device used is remembered", "[nav]") {
 
 TEST_CASE("nav: an open list scrolls under the wheel or a dragging finger", "[nav]") {
   FakeSettings s;
-  s.v["max_fps"] = "30";
+  s.v["@picture_style"] = "0";
   FakeActions a;
-  Menu menu(DefaultLayout(), HandheldEnv(), s, a);
-  REQUIRE(Select(menu, "game.advanced.frame_limit"));
+  Menu menu(DefaultLayout(), TenStylesEnv(), s, a);
+  REQUIRE(Select(menu, "picture.style"));
   menu.Handle(Input::kAccept, kPad);
   REQUIRE(menu.mode() == Menu::Mode::kList);
   REQUIRE(menu.list().size() == 10);
@@ -714,9 +731,9 @@ TEST_CASE("nav: a tap where the restart row has just appeared does not restart",
   FakeActions a;
   Menu menu(DefaultLayout(), HandheldEnv(), s, a);
   menu.SelectSection(1, kTouch);
-  const int sharpness = IndexOf(menu, "picture.sharpness");
-  REQUIRE(sharpness >= 0);
-  menu.ActivateRow(sharpness, kTouch);
+  const int drawn = IndexOf(menu, "picture.drawn");
+  REQUIRE(drawn >= 0);
+  menu.ActivateRow(drawn, kTouch);
   REQUIRE(menu.mode() == Menu::Mode::kList);
   menu.PickOption(1);
   REQUIRE(menu.rows()[0].restart_row);
@@ -726,7 +743,7 @@ TEST_CASE("nav: a tap where the restart row has just appeared does not restart",
   menu.Tick(Menu::kRestartGuardSeconds * 0.5);
   menu.ActivateRow(0, kTouch);  // still too soon
   CHECK(a.done.empty());
-  CHECK(std::string(Selected(menu).row->id) == "picture.sharpness");  // and nothing moved
+  CHECK(std::string(Selected(menu).row->id) == "picture.drawn");  // and nothing moved
 
   menu.Tick(Menu::kRestartGuardSeconds * 0.5);
   menu.ActivateRow(0, kTouch);  // it has been there to be seen
@@ -741,7 +758,7 @@ TEST_CASE("nav: the restart row's wait starts again when it reappears, and is fo
   s.v["resolution_scale"] = "1";
   FakeActions a;
   Menu menu(DefaultLayout(), HandheldEnv(), s, a);
-  REQUIRE(Select(menu, "picture.sharpness"));
+  REQUIRE(Select(menu, "picture.drawn"));
   menu.Handle(Input::kRight, kPad);
   REQUIRE(menu.rows()[0].restart_row);
   menu.Tick(Menu::kRestartGuardSeconds);

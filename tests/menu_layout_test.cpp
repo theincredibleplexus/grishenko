@@ -113,12 +113,13 @@ const char* const kKeySettings[] = {
     "ge_key_lb",    "ge_key_rb",      "ge_key_l3",      "ge_key_r3",       "ge_key_dup",
     "ge_key_ddown", "ge_key_dleft",   "ge_key_dright",  "ge_key_start",    "ge_key_back"};
 
-// What the menu this one replaces could change.
+// What the menu this one replaces could change. Its frame limit is left out on
+// purpose (see "no frame limit is offered").
 const char* const kOldSettings[] = {
     "anisotropic_override", "fullscreen",        "ge_ds_weapon_menu",  "ge_fps_detail",
     "ge_fps_overlay",       "ge_gpu_throttle_us", "ge_mouse_sens",     "ge_mouse_smooth",
     "ge_mouselook_enable",  "ge_online_enable",  "ge_online_port",     "ge_online_server",
-    "ge_username",          "gpu",               "max_fps",            "postfx_brightness",
+    "ge_username",          "gpu",               "postfx_brightness",
     "postfx_contrast",      "postfx_enabled",    "postfx_gamma",       "postfx_saturation",
     "postfx_scanlines",     "postfx_temperature", "postfx_tint",       "postfx_tint_b",
     "postfx_tint_g",        "postfx_tint_r",     "postfx_vibrance",    "postfx_vignette",
@@ -342,6 +343,45 @@ TEST_CASE("layout: restart is marked where a restart is needed", "[layout]") {
   }
 }
 
+// A setting is "waiting for a restart" while it differs from the value the
+// game started with. Those values have to be noted when the game starts, not
+// the first time the menu happens to be opened: the game changes one by itself
+// (it gives up the larger resolution when the device runs hot), and a menu
+// opened after that must still say a restart is waiting.
+TEST_CASE("layout: the settings that wait for a restart can be listed at the start", "[layout]") {
+  const std::vector<std::string> names = RestartSettings(DefaultLayout());
+  const std::set<std::string> have(names.begin(), names.end());
+  CHECK(have.size() == names.size());  // each named once
+  for (const char* name : {"resolution_scale", "window_width", "window_height", "gpu",
+                           "android_refresh_hz", "ge_online_enable"}) {
+    INFO(name);
+    CHECK(have.count(name) == 1);
+  }
+  for (const char* name : {"swap_post_effect", "anisotropic_override", "ge_heat_step_down"}) {
+    INFO(name);
+    CHECK(have.count(name) == 0);
+  }
+  // Every setting a restart row can change is in the list, whatever shows the row.
+  for (const Page& page : DefaultLayout().pages) {
+    for (const Row& row : page.rows) {
+      if (!row.restart) {
+        continue;
+      }
+      INFO(row.id);
+      if (row.setting != nullptr) {
+        CHECK(have.count(row.setting) == 1);
+      }
+      for (const Option& option : row.options) {
+        for (const Assign& assign : option.set) {
+          if (assign.name != nullptr) {
+            CHECK(have.count(assign.name) == 1);
+          }
+        }
+      }
+    }
+  }
+}
+
 TEST_CASE("layout: screen refresh offers what the screen offers", "[layout]") {
   Env env = Handheld();
   const Row* row = RowFor(env, "android_refresh_hz");
@@ -371,6 +411,53 @@ TEST_CASE("layout: resolution sets width and height together", "[layout]") {
   REQUIRE(it != options.end());
   CHECK(it->set == std::vector<std::pair<std::string, std::string>>{{"window_width", "1920"},
                                                                     {"window_height", "1080"}});
+}
+
+// Measured on the Odin 3 Portal: on Android the window size changes nothing (the
+// picture is drawn at 1280 x 720 whatever it says, same image, same GPU load),
+// and the scale is what changes the size the game is drawn at. So a handheld
+// gets one row that says what is drawn. Three times is left off its list: twice
+// already runs the Portal at about 45 frames a second.
+TEST_CASE("layout: on a handheld the resolution row changes what is really drawn", "[layout]") {
+  const Env env = Handheld();
+  const std::set<std::string> have = ReachableSettings(env);
+  CHECK(have.count("window_width") == 0);
+  CHECK(have.count("window_height") == 0);
+
+  const Row* row = RowFor(env, "resolution_scale");
+  REQUIRE(row != nullptr);
+  CHECK(std::string(row->label) == "RESOLUTION");
+  CHECK(row->restart);
+  const std::vector<OptionView> options = OptionsFor(*row, env);
+  REQUIRE(options.size() == 2);
+  CHECK(options[0].label == "1280 x 720");
+  CHECK(options[0].set ==
+        std::vector<std::pair<std::string, std::string>>{{"resolution_scale", "1"}});
+  CHECK(options[1].label == "2560 x 1440");
+  CHECK(options[1].set ==
+        std::vector<std::pair<std::string, std::string>>{{"resolution_scale", "2"}});
+}
+
+TEST_CASE("layout: a desktop keeps its window size and its sharpness", "[layout]") {
+  const Env env = Desktop();
+  REQUIRE(RowFor(env, "window_width") != nullptr);
+  const Row* row = RowFor(env, "resolution_scale");
+  REQUIRE(row != nullptr);
+  CHECK(std::string(row->label) == "SHARPNESS");
+  CHECK(OptionsFor(*row, env).size() == 3);
+}
+
+// Below 60 the game runs in slow motion: it counts screen refreshes as time, so
+// 30 a second is half speed (measured: 30 frames a second shown, the game's own
+// clock still at 16,667 us a frame). Above 60 the engine holds it at 60.
+TEST_CASE("layout: no frame limit is offered", "[layout]") {
+  CHECK(ReachableSettings(Desktop()).count("max_fps") == 0);
+  CHECK(ReachableSettings(Handheld()).count("max_fps") == 0);
+}
+
+TEST_CASE("layout: a handheld can be told to keep its resolution when it runs hot", "[layout]") {
+  CHECK(ReachableSettings(Handheld()).count("ge_heat_step_down") == 1);
+  CHECK(ReachableSettings(Desktop()).count("ge_heat_step_down") == 0);  // no heat reading there
 }
 
 TEST_CASE("layout: picture styles come from the game", "[layout]") {

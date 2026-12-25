@@ -35,6 +35,12 @@
 // `on_closed` callback to clear it.
 class GeMenuDialog : public rex::ui::ImGuiDialog {
  public:
+  // Notes the value each restart-only setting has now, as the value the game
+  // started with. Call once at start-up, on the UI thread, after the settings
+  // are loaded: the game can change such a setting by itself before the menu
+  // is first opened, and the menu must still show that a restart is waiting.
+  static void NoteStartValues();
+
   struct Callbacks {
     // Invoked exactly once as the dialog closes (clear owner ptr).
     std::function<void()> on_closed;
