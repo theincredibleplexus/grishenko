@@ -29,6 +29,7 @@
 #include <thread>
 
 #include "ge_android_shell.h"
+#include "ge_checkpoint.h"
 #include "ge_dualscreen.h"
 #include "ge_fps.h"
 #include "ge_hold.h"
@@ -348,6 +349,11 @@ class GeApp : public rex::ReXApp {
     // F2 starts a fresh benchmark window (clears avg / 1%-low / min / max).
     rex::ui::RegisterBind("bind_fps_reset", "F2", "Reset FPS benchmark",
                           [] { ge::FpsReset(); });
+    // The menu's two checkpoint rows, for a keyboard: F5 saves, F9 goes back.
+    rex::ui::RegisterBind("bind_checkpoint_save", "F5", "Save checkpoint",
+                          [] { ge::checkpoint::AskSave(); });
+    rex::ui::RegisterBind("bind_checkpoint_load", "F9", "Load checkpoint",
+                          [] { ge::checkpoint::AskLoad(); });
     // Username/server are set in the ONLINE pause-menu tab now -- no first-boot
     // prompt. They apply on the Save & Restart the ONLINE tab triggers.
 
@@ -371,6 +377,8 @@ class GeApp : public rex::ReXApp {
     ge::inputmap::SetGuestInputSuppressed(false);
     rex::ui::UnregisterBind("bind_pause_menu");
     rex::ui::UnregisterBind("bind_fps_reset");
+    rex::ui::UnregisterBind("bind_checkpoint_save");
+    rex::ui::UnregisterBind("bind_checkpoint_load");
     fps_overlay_.reset();
     ge::wheel::SetChangeHandler(nullptr);
     ge::notice::SetChangeHandler(nullptr);

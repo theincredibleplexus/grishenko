@@ -27,6 +27,7 @@
 #include "ge_dualscreen.h"  // ge::DualScreen (second-screen weapon menu pacing)
 #include "ge_touchpad.h"    // ge::TouchPad (on-screen touch controls -> guest pad)
 #include "ge_hooks.h"  // ge::GeInLevel() declaration (defined below)
+#include "ge_checkpoint.h"  // ge::checkpoint (SAVE CHECKPOINT / LOAD CHECKPOINT)
 #include "ge_hold.h"   // ge::hold (the game standing still: menu open, app not in front)
 #include <rex/cvar.h>  // REXCVAR_DEFINE_BOOL / REXCVAR_GET (ge_freeze_diag)
 #include <rex/perf/counter.h>  // rex::perf frame-stage counters (GESPIKE)
@@ -998,9 +999,15 @@ void ge_diag_vdswap(PPCRegister& r31, PPCRegister& r30) {
   // Last, with this frame handed over and everything above done for it: if the
   // game should be standing still (settings menu open, app not in front), this
   // is where it stands, and this call returns when it may go on. See ge_hold.h.
-  if (ge::hold::AtFramePoint(base[GE_NET_FLAG] != 0)) {
+  const bool online = base[GE_NET_FLAG] != 0;
+  if (ge::hold::AtFramePoint(
+          online, [&] { ge::checkpoint::AtFramePoint(ctx, base, online, /*held=*/true); })) {
     s_frame_after_hold = true;
   }
+  // And this is where a checkpoint is saved or loaded: nothing of this frame
+  // is left to do, and the next has not begun. After the pause, so that one
+  // loaded from the menu is loaded as the menu closes. See ge_checkpoint.h.
+  ge::checkpoint::AtFramePoint(ctx, base, online, /*held=*/false);
 }
 
 // F3  0x830E0670 (site 0x8209F5F0 sub_8209F5D8 -> ge_cont_8209F5F4)

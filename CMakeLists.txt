@@ -39,6 +39,7 @@ set(GE_SOURCES
     src/ge_touchpad.cpp     # on-screen touch controls -> synthesized pad (all platforms)
     src/ge_input_map.cpp    # gamepad button remap (applied at the XInput boundary)
     src/ge_hold.cpp         # making the game stand still (menu open, app not in front)
+    src/ge_checkpoint.cpp   # SAVE CHECKPOINT / LOAD CHECKPOINT in the middle of a mission
     src/ge_gpu_wait.cpp
     src/ge_heat.cpp
     src/ge_clock.cpp

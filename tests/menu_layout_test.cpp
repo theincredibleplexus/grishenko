@@ -460,9 +460,70 @@ TEST_CASE("layout: a handheld can be told to keep its resolution when it runs ho
   CHECK(ReachableSettings(Desktop()).count("ge_heat_step_down") == 0);  // no heat reading there
 }
 
-TEST_CASE("layout: the game page offers a screenshot, everywhere", "[layout]") {
+TEST_CASE("layout: a screenshot can be saved, everywhere", "[layout]") {
   CHECK(HasAction(Handheld(), ActionId::kScreenshot));
   CHECK(HasAction(Desktop(), ActionId::kScreenshot));
+}
+
+namespace {
+// The rows of a page that show, top to bottom.
+std::vector<const Row*> Showing(const char* page_id, const Env& env) {
+  std::vector<const Row*> rows;
+  const Page* page = FindPage(DefaultLayout(), page_id);
+  REQUIRE(page != nullptr);
+  for (const Row& row : page->rows) {
+    if (Visible(row, env)) {
+      rows.push_back(&row);
+    }
+  }
+  return rows;
+}
+}  // namespace
+
+// The two rows reached for in the middle of a mission, so right under RESUME.
+TEST_CASE("layout: a checkpoint is saved and loaded at the top of the game page, everywhere",
+          "[layout]") {
+  for (const Env& env : {Handheld(), Desktop()}) {
+    const auto rows = Showing("game", env);
+    REQUIRE(rows.size() >= 3);
+    CHECK(rows[0]->action == ActionId::kResume);
+    CHECK(rows[1]->action == ActionId::kSaveCheckpoint);
+    CHECK(std::string(rows[1]->label) == "SAVE CHECKPOINT");
+    CHECK(rows[2]->action == ActionId::kLoadCheckpoint);
+    CHECK(std::string(rows[2]->label) == "LOAD CHECKPOINT");
+  }
+}
+
+// What made room for them: on a handheld the screenshot and the two rows that
+// close the game for one of the app's other screens share a page of their own.
+TEST_CASE("layout: on a handheld the screenshot and file rows are one row down", "[layout]") {
+  const auto rows = Showing("game.files", Handheld());
+  REQUIRE(rows.size() == 3);
+  CHECK(rows[0]->action == ActionId::kScreenshot);
+  CHECK(rows[1]->action == ActionId::kSaves);
+  CHECK(rows[2]->action == ActionId::kChangeFolder);
+
+  bool opens = false;
+  for (const Row* row : Showing("game", Handheld())) {
+    opens = opens || (row->kind == RowKind::kSubPage && std::string(row->page) == "game.files");
+  }
+  CHECK(opens);
+}
+
+// A desktop has neither of those two screens, and a page of one row is no
+// page: its screenshot row heads the advanced page.
+TEST_CASE("layout: on a desktop the screenshot row heads the advanced page", "[layout]") {
+  const auto rows = Showing("game.advanced", Desktop());
+  REQUIRE_FALSE(rows.empty());
+  CHECK(rows[0]->action == ActionId::kScreenshot);
+
+  for (const Row* row : Showing("game", Desktop())) {
+    CHECK_FALSE((row->kind == RowKind::kSubPage && std::string(row->page) == "game.files"));
+  }
+  // And on a handheld that page does not offer it twice.
+  for (const Row* row : Showing("game.advanced", Handheld())) {
+    CHECK(row->action != ActionId::kScreenshot);
+  }
 }
 
 // The page a player opens to leave or to save: nothing on it should need

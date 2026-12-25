@@ -5,6 +5,7 @@
 #include "ge_menu.h"
 
 #include "ge_android_shell.h"
+#include "ge_checkpoint.h"
 #include "ge_clock.h"
 #include "ge_fps.h"
 #include "ge_postfx.h"
@@ -281,6 +282,17 @@ class GeMenuDialog::Actions final : public ge::menu::ActionsPort {
         break;
       case ActionId::kShareLogs:
         if (cb.share_logs) cb.share_logs();
+        break;
+      case ActionId::kSaveCheckpoint:
+        // Saved with the menu still up; the line under the rows says so.
+        ge::checkpoint::AskSave();
+        break;
+      case ActionId::kLoadCheckpoint:
+        // Loaded as the menu closes. If there is none to load the menu stays,
+        // with the reason under its rows.
+        if (ge::checkpoint::AskLoad() == ge::checkpoint::Verdict::kOk) {
+          owner_->RequestClose();
+        }
         break;
     }
   }

@@ -389,14 +389,15 @@ constexpr Row kKeyRows[] = {
 
 constexpr Row kGameRows[] = {
     Action("game.resume", "RESUME", ActionId::kResume, "Back to the game."),
-    Action("game.screenshot", "SAVE A SCREENSHOT", ActionId::kScreenshot,
-           "Saves the game's picture as it stands, without this menu over it."),
+    Action("game.checkpoint_save", "SAVE CHECKPOINT", ActionId::kSaveCheckpoint,
+           "Keeps the mission as it stands now, to come back to until you start another mission "
+           "or quit."),
+    Action("game.checkpoint_load", "LOAD CHECKPOINT", ActionId::kLoadCheckpoint,
+           "Goes back to the checkpoint you saved in this mission."),
     SubPage("game.online_open", "ONLINE PLAY", "game.online",
             "Play with friends over a shared server.", kDesktop),
-    Action("game.saves", "EXPORT OR IMPORT SAVES", ActionId::kSaves,
-           "Closes the game and opens the saved games screen.", kAndroid),
-    Action("game.change_folder", "CHANGE GAME FOLDER", ActionId::kChangeFolder,
-           "Closes the game and asks where your game files are.", kAndroid),
+    SubPage("game.files_open", "SCREENSHOT AND FILES", "game.files",
+            "A screenshot, your saved games and the game folder.", kAndroid),
     SubPage("game.advanced_open", "ADVANCED", "game.advanced",
             "Frame pacing and measurements. Leave these alone unless something is wrong."),
     Action("game.quit", "QUIT GAME", ActionId::kQuit, "Closes the game."),
@@ -415,7 +416,20 @@ constexpr Row kOnlineRows[] = {
          "Must match the port the host started the server with. Needs a restart.", kDesktop, true),
 };
 
+// Only on Android, where two of its three rows close the game for another of
+// the app's screens. Elsewhere the screenshot row heads the advanced page.
+constexpr Row kFilesRows[] = {
+    Action("game.files.screenshot", "SAVE A SCREENSHOT", ActionId::kScreenshot,
+           "Saves the game's picture as it stands, without this menu over it.", kAndroid),
+    Action("game.files.saves", "EXPORT OR IMPORT SAVES", ActionId::kSaves,
+           "Closes the game and opens the saved games screen.", kAndroid),
+    Action("game.files.change_folder", "CHANGE GAME FOLDER", ActionId::kChangeFolder,
+           "Closes the game and asks where your game files are.", kAndroid),
+};
+
 constexpr Row kAdvancedRows[] = {
+    Action("game.advanced.screenshot", "SAVE A SCREENSHOT", ActionId::kScreenshot,
+           "Saves the game's picture as it stands, without this menu over it.", kDesktop),
     Action("game.advanced.share_logs", "SHARE LOGS", ActionId::kShareLogs,
            "Packs the logs and settings, without your online name or server, and asks where to "
            "send them.",
@@ -455,6 +469,7 @@ constexpr Page kPages[] = {
     {"controls.keys", "KEYBOARD KEYS", kKeyRows},
     {"game", "GAME", kGameRows},
     {"game.online", "ONLINE PLAY", kOnlineRows},
+    {"game.files", "SCREENSHOT AND FILES", kFilesRows},
     {"game.advanced", "ADVANCED", kAdvancedRows},
 };
 

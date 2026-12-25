@@ -146,7 +146,7 @@ void NotePadPoll() {
   g_pad_polls.fetch_add(1, std::memory_order_relaxed);
 }
 
-bool AtFramePoint(bool online) {
+bool AtFramePoint(bool online, const std::function<void()>& while_held) {
   g_online.store(online, std::memory_order_release);
   if (!ShouldHold(Now())) {
     return false;
@@ -172,6 +172,9 @@ bool AtFramePoint(bool online) {
     while (ShouldHold(Now())) {
       g_wake.wait_for(lock, kLook);
       lock.unlock();
+      if (while_held) {
+        while_held();
+      }
       const auto now = Clock::now();
       if (g_pad_polls.load(std::memory_order_relaxed) != polls_seen) {
         last_read_by_others = now;

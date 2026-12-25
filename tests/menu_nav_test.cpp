@@ -331,7 +331,7 @@ TEST_CASE("nav: an action row does its action", "[nav]") {
   menu.Handle(Input::kAccept, kPad);
   REQUIRE(Select(menu, "game.advanced.reset_benchmark"));
   menu.Handle(Input::kAccept, kPad);
-  REQUIRE(Select(menu, "game.change_folder"));
+  REQUIRE(Select(menu, "game.files.change_folder"));
   menu.Handle(Input::kLeft, kPad);   // left and right do nothing on an action
   menu.Handle(Input::kRight, kPad);
   menu.Handle(Input::kAccept, kPad);
@@ -655,7 +655,9 @@ TEST_CASE("nav: rows hidden on this platform cannot be reached", "[nav]") {
     }
     CHECK(Select(menu, "game.online.name") == !env.android);
     CHECK(Select(menu, "controls.touch.show") == env.android);
-    CHECK(Select(menu, "game.change_folder") == env.android);
+    CHECK(Select(menu, "game.files.change_folder") == env.android);
+    CHECK(Select(menu, "game.files.screenshot") == env.android);
+    CHECK(Select(menu, "game.advanced.screenshot") == !env.android);
   }
 }
 
