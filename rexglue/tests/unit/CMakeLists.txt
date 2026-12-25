@@ -15,6 +15,7 @@ add_executable(unit_tests
     core/chrono_test.cpp
     core/tick_hold_test.cpp
     core/wait_gate_test.cpp
+    core/ask_and_serve_test.cpp
     codegen/config_test.cpp
     codegen/template_registry_test.cpp
     ppc/import_function_test.cpp

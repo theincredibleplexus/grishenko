@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -37,6 +38,8 @@
 #include <rex/system/xthread.h>
 #include <rex/system/xtimer.h>
 #include <rex/system/xtypes.h>
+#include <rex/thread.h>
+#include <rex/thread/ask_and_serve.h>
 #include <rex/thread/atomic.h>
 #include <rex/thread/mutex.h>
 
@@ -474,6 +477,19 @@ void KeInitializeEvent_entry(ppc_ptr_t<X_KEVENT> event_ptr, u32 event_type, u32 
   }
 }
 
+// GoldenEye's audio hand-off, by guest address. Its render callback asks the
+// producer thread (sub_82366628) for a frame by setting the first event and
+// then waits for the second, which the producer sets when the frame is done.
+static constexpr uint32_t kGeAudioAskEvent = 0x8308EC24u;
+static constexpr uint32_t kGeAudioDoneEvent = 0x8308EC14u;
+
+// Keeps that pair in step whatever the two events do: see the audio producer's
+// wait in xeKeWaitForSingleObject.
+static rex::thread::AskAndServe& GeAudioTurns() {
+  static rex::thread::AskAndServe turns;
+  return turns;
+}
+
 uint32_t xeKeSetEvent(X_KEVENT* event_ptr, uint32_t increment, uint32_t wait) {
   auto ev = XObject::GetNativeObject<XEvent>(REX_KERNEL_STATE(), event_ptr);
   if (!ev) {
@@ -493,6 +509,10 @@ uint32_t xeKeSetEvent(X_KEVENT* event_ptr, uint32_t increment, uint32_t wait) {
 }
 
 u32 KeSetEvent_entry(ppc_ptr_t<X_KEVENT> event_ptr, u32 increment, u32 wait) {
+  if (event_ptr.guest_address() == kGeAudioAskEvent) {
+    // Noted before the producer can be woken by it.
+    GeAudioTurns().Asked();
+  }
   return xeKeSetEvent(event_ptr, increment, wait);
 }
 
@@ -923,27 +943,50 @@ uint32_t xeKeWaitForSingleObject(void* object_ptr, uint32_t wait_reason, uint32_
     // and at title teardown guest threads are force-terminated at the host
     // level (KernelState::TerminateTitle), so suppressing the guest's clean
     // no-request shutdown wake costs nothing observable.
+    //
+    // Looking at AO[300] here is not enough by itself: the producer looks at
+    // it again once it is back in guest code, and the callback can finish and
+    // clear it between the two looks. That happens after a request has been
+    // served off the poll's timeout: its own signal is still latched, wakes
+    // the producer a second time, and from there the pair is out of step (a
+    // second frame nobody waits for, a "done" left over that lets the next
+    // callback go on at once). The producer then finds AO[300]==0 and exits.
+    // So at its own loop the producer is let through once for each request,
+    // and the callback is kept in its wait until the producer is back here
+    // (GeAudioTurns; the other half is in KeSetEvent and KeWaitForMultipleObjects).
+    // The same thread also waits here for critical sections during a frame:
+    // those waits are left as they were.
+    auto* memory = REX_KERNEL_MEMORY();
+    const bool at_its_loop = memory && memory->HostToGuestVirtual(object_ptr) == kGeAudioAskEvent;
+    if (at_its_loop) {
+      GeAudioTurns().Waiting();
+    }
+    // Asked once for each wake: taking a request up marks it served.
+    const auto wanted = [at_its_loop] {
+      return GeAudioRequestPending() && (!at_its_loop || GeAudioTurns().TakeUp());
+    };
     uint64_t poll_timeout = static_cast<uint64_t>(kLostWakeupSelfHealTimeout);
     static std::atomic<uint32_t> suppressed_signal_count{0};
     for (;;) {
       X_STATUS r = object->Wait(wait_reason, processor_mode, alertable, &poll_timeout);
-      if (r == X_STATUS_TIMEOUT) {
-        if (GeAudioRequestPending()) {
-          return r;  // real request pending: let the producer run (recovers lost wakeup)
-        }
-        continue;  // idle spurious timeout: keep waiting, don't wake the guest
-      }
       if (alertable && r == X_STATUS_USER_APC) {
         XThread::GetCurrentThread()->DeliverAPCs();  // delivery must always happen
-        if (!GeAudioRequestPending()) {
-          REXKRNL_WARN(
-              "GEAUDIO: suppressed idle APC wake on audio producer (would "
-              "have exited the producer thread)");
-          continue;
-        }
+      }
+      if (wanted()) {
+        // A request not served yet, whatever woke the producer: its signal, or
+        // the poll's timeout (which recovers a lost wakeup).
         return r;
       }
-      if (r == X_STATUS_SUCCESS && !GeAudioRequestPending()) {
+      if (r == X_STATUS_TIMEOUT) {
+        continue;  // idle spurious timeout: keep waiting, don't wake the guest
+      }
+      if (r == X_STATUS_USER_APC) {
+        REXKRNL_WARN(
+            "GEAUDIO: suppressed idle APC wake on audio producer (would "
+            "have exited the producer thread)");
+        continue;
+      }
+      if (r == X_STATUS_SUCCESS) {
         // Rate-cap the log: a latched event is consumed by this wait, so a
         // repeat means repeated real signals, not a spin.
         uint32_t n = suppressed_signal_count.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -954,7 +997,9 @@ uint32_t xeKeWaitForSingleObject(void* object_ptr, uint32_t wait_reason, uint32_
         }
         continue;
       }
-      return r;
+      // The wait itself failed. Handing that to the producer with nothing
+      // asked would end it like any other bogus wake.
+      rex::thread::Sleep(std::chrono::milliseconds(1));
     }
   }
 
@@ -1015,6 +1060,19 @@ u32 KeWaitForMultipleObjects_entry(u32 count, mapped_u32 objects_ptr, u32 wait_t
       processor_mode, alertable, timeout_ptr ? &timeout : nullptr);
   if (alertable && result == X_STATUS_USER_APC) {
     XThread::GetCurrentThread()->DeliverAPCs();
+  }
+  if (count == 2 && static_cast<uint32_t>(objects_ptr[0]) == kGeAudioDoneEvent) {
+    // GoldenEye's audio callback, done waiting for the frame it asked for. It
+    // clears its request next, and the producer must not be looking at it
+    // then: see the audio producer's wait in xeKeWaitForSingleObject.
+    if (!GeAudioTurns().Answered()) {
+      static std::atomic<uint32_t> out_of_step_count{0};
+      uint32_t n = out_of_step_count.fetch_add(1, std::memory_order_relaxed) + 1;
+      if (n <= 10 || n % 100 == 0) {
+        REXKRNL_WARN("GEAUDIO: the audio callback went on while its producer was still at "
+                     "work on the frame (#{})", n);
+      }
+    }
   }
   return result;
 }
