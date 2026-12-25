@@ -76,6 +76,8 @@ class GeMenuDialog : public rex::ui::ImGuiDialog {
     std::function<void()> request_saves;
     // Save the game's picture as it stands (the app does it between frames).
     std::function<void()> take_screenshot;
+    // Android: pack the logs and open the share sheet.
+    std::function<void()> share_logs;
     // Android: the refresh rates the screen offers, in Hz, ascending.
     std::function<std::vector<int>()> refresh_rates;
     // Whether a second screen is connected.

@@ -86,6 +86,10 @@ bool Clock24();
 // Any thread.
 bool PublishScreenshot(const std::string& path);
 
+// Packs the logs (without the player's online name or server) and opens
+// Android's share sheet. False if there was nothing to pack. UI thread.
+bool ShareLogs();
+
 #else
 
 inline void SetAwayHandler(std::function<void(bool)>) {}
@@ -98,6 +102,7 @@ inline int HeatStatus() { return -1; }
 inline int BatteryStatus() { return -1; }
 inline bool Clock24() { return true; }
 inline bool PublishScreenshot(const std::string&) { return false; }
+inline bool ShareLogs() { return false; }
 inline std::vector<int> RefreshRates() { return {}; }
 struct Size {
   int width = 0;

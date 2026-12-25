@@ -663,6 +663,13 @@ class GeApp : public rex::ReXApp {
             user_data_root() / "screenshots");
       });
     };
+    cb.share_logs = [this] {
+      app_context().CallInUIThreadDeferred([] {
+        if (!ge::shell::ShareLogs()) {
+          ge::notice::Show("LOGS NOT SHARED", "THEY COULD NOT BE PACKED");
+        }
+      });
+    };
     cb.get_fullscreen = [this] { return window() && window()->IsFullscreen(); };
     cb.request_fullscreen = [this](bool v) {
       // Persist the choice: update the cvar (so SaveConfig writes it) and flush

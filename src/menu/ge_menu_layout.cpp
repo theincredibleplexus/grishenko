@@ -416,6 +416,10 @@ constexpr Row kOnlineRows[] = {
 };
 
 constexpr Row kAdvancedRows[] = {
+    Action("game.advanced.share_logs", "SHARE LOGS", ActionId::kShareLogs,
+           "Packs the logs and settings, without your online name or server, and asks where to "
+           "send them.",
+           kAndroid),
     Toggle("game.advanced.pause_menu", "PAUSE WITH THIS MENU", "ge_pause_menu",
            "The game stands still while this menu is open. Never during online play."),
     Toggle("game.advanced.pause_away", "PAUSE WHEN YOU LEAVE", "ge_pause_away",

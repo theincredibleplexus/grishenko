@@ -1,6 +1,7 @@
 package com.sunjaycy.goldeneye;
 
 import android.app.NativeActivity;
+import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
@@ -385,6 +386,50 @@ public class GoldenEyeActivity extends NativeActivity {
     public void setMenuOpen(boolean open) {
         menuOpen = open;
         runOnUiThread(this::updateTouchControls);
+    }
+
+    /**
+     * The menu's SHARE LOGS: packs this session's logs and the last one's, with
+     * the settings, and opens Android's share sheet for the player to pick
+     * where the bundle goes. Who the player is online and where they play is
+     * left out of it (see LogBundle.writeForSharing). Called from native code
+     * (ge::shell::ShareLogs), which has just flushed its log. False if there
+     * was nothing to pack or it could not be packed.
+     */
+    public boolean shareLogs() {
+        try {
+            File filesDir = getExternalFilesDir(null);
+            if (filesDir == null) {
+                ShellDiag.log("share logs: the app's folder is not available");
+                return false;
+            }
+            String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
+            final File zip =
+                LogBundle.writeForSharing(filesDir, LogShareProvider.folder(this), stamp);
+            if (zip == null) {
+                ShellDiag.log("share logs: nothing could be packed");
+                return false;
+            }
+            ShellDiag.log("share logs: " + zip.getName() + " (" + zip.length() + " bytes)");
+            final Uri uri = LogShareProvider.uriFor(this, zip);
+            runOnUiThread(() -> {
+                try {
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType("application/zip");
+                    send.putExtra(Intent.EXTRA_STREAM, uri);
+                    send.putExtra(Intent.EXTRA_SUBJECT, "GoldenEye 007 logs");
+                    send.setClipData(ClipData.newRawUri(zip.getName(), uri));
+                    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(send, "Share logs"));
+                } catch (Throwable t) {
+                    ShellDiag.log("share logs: the share sheet did not open: " + t);
+                }
+            });
+            return true;
+        } catch (Throwable t) {
+            ShellDiag.log("share logs failed: " + t);
+            return false;
+        }
     }
 
     /**

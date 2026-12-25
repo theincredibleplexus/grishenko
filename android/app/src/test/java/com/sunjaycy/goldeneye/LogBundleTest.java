@@ -1,5 +1,6 @@
 package com.sunjaycy.goldeneye;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -189,5 +190,166 @@ public class LogBundleTest {
         }
         expected.add("notes.txt");
         assertEquals(expected, left);
+    }
+
+    // ---- the bundle made to be shared -------------------------------------
+
+    /** What a session with online play set up leaves behind. */
+    private void aSessionWithOnlinePlay() throws Exception {
+        write(new File(files, "user/ge.toml"),
+                "# Auto-generated cvar configuration\n"
+                + "ge_username = \"Operative7\"\n"
+                + "ge_online_server = \"play.example.net\"\n"
+                + "ge_online_port = 2004\n"
+                + "resolution_scale = 2\n");
+        write(new File(files, "ge.log"),
+                "[info] GECFG active ge_username = \"Operative7\"\n"
+                + "[info] GECFG active resolution_scale = 2\n"
+                + "[info] GECFG changed ge_online_server: old.example.org -> play.example.net\n"
+                + "[info] online: joining PLAY.EXAMPLE.NET:2004 as Operative7\n"
+                + "[info] GEGPU rendered#70\n");
+        write(new File(files, "ge.prev.log"), "[info] hello from Operative7 last time\n");
+        write(new File(files, "shell.log"), "GEBOOT boot attempt 0 OK\n");
+        write(new File(files, "last-exit-trace.bin"), "memory near registers: Operative7");
+    }
+
+    @Test
+    public void sharedBundleHoldsThisSessionAndTheLast() throws Exception {
+        aSessionWithOnlinePlay();
+        File share = new File(tmp.getRoot(), "cache/share");
+        File zip = LogBundle.writeForSharing(files, share, "20261225-130000");
+        assertNotNull(zip);
+        assertEquals("grishenko-20261225-130000-shared.zip", zip.getName());
+        assertEquals(share, zip.getParentFile());
+        Set<String> names = zipNames(zip);
+        assertTrue(names.contains("ge.log"));
+        assertTrue(names.contains("ge.prev.log"));
+        assertTrue(names.contains("shell.log"));
+        assertTrue(names.contains("user/ge.toml"));
+        assertTrue(zipText(zip, "ge.log").contains("GEGPU rendered#70"));
+        assertTrue(zipText(zip, "user/ge.toml").contains("resolution_scale = 2"));
+    }
+
+    @Test
+    public void sharedBundleLeavesOutWhoThePlayerIsOnline() throws Exception {
+        aSessionWithOnlinePlay();
+        File zip = LogBundle.writeForSharing(files, new File(tmp.getRoot(), "cache/share"),
+                "20261225-130000");
+        assertNotNull(zip);
+        for (String name : zipNames(zip)) {
+            String text = zipText(zip, name);
+            assertFalse(name + " names the player", text.contains("Operative7"));
+            assertFalse(name + " names the server",
+                    text.toLowerCase(java.util.Locale.ROOT).contains("play.example.net"));
+            assertFalse(name + " names an earlier server", text.contains("old.example.org"));
+        }
+        // The port has its own line hidden, and the lines still say which setting it was.
+        assertFalse(zipText(zip, "user/ge.toml").contains("2004"));
+        assertTrue(zipText(zip, "user/ge.toml").contains("ge_username (hidden)"));
+        assertTrue(zipText(zip, "ge.log").contains("GECFG changed ge_online_server (hidden)"));
+        // A crash trace is memory, which cannot be searched for a name: it is not shared.
+        assertFalse(zipNames(zip).contains("last-exit-trace.bin"));
+        // What was on the device is untouched.
+        assertTrue(read(new File(files, "user/ge.toml")).contains("Operative7"));
+        assertTrue(read(new File(files, "ge.log")).contains("as Operative7"));
+    }
+
+    @Test
+    public void keptBundleAlsoLeavesOutWhoThePlayerIsOnline() throws Exception {
+        // The bundle written at each start sits in Downloads to be passed on too.
+        aSessionWithOnlinePlay();
+        File zip = LogBundle.write(files, new File(tmp.getRoot(), "downloads"), null,
+                "20261225-130000");
+        assertNotNull(zip);
+        assertEquals("[info] hello from (hidden) last time\n", zipText(zip, "ge.prev.log"));
+        String settings = zipText(zip, "user/ge.toml");
+        assertFalse(settings.contains("Operative7"));
+        assertFalse(settings.contains("play.example.net"));
+        assertTrue(settings.contains("resolution_scale = 2"));
+        // The crash trace is what such a bundle is for: it is kept exactly as written.
+        assertEquals("memory near registers: Operative7", zipText(zip, "last-exit-trace.bin"));
+    }
+
+    @Test
+    public void linesWithNothingToHideArePackedByteForByte() throws Exception {
+        // Windows line ends, a last line without one, and bytes that are not text.
+        byte[] odd = {'a', '\r', '\n', (byte) 0xff, (byte) 0xfe, '\n', '\n', 'e', 'n', 'd'};
+        File log = new File(files, "ge.prev.log");
+        log.getParentFile().mkdirs();
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(log)) {
+            out.write(odd);
+        }
+        write(new File(files, "user/ge.toml"), "ge_username = \"Operative7\"\r\nvsync = true");
+        File zip = LogBundle.write(files, new File(tmp.getRoot(), "downloads"), null, "s");
+        assertNotNull(zip);
+        try (ZipFile z = new ZipFile(zip);
+             InputStream in = z.getInputStream(z.getEntry("ge.prev.log"))) {
+            byte[] got = new byte[64];
+            int n = 0;
+            for (int r; (r = in.read(got, n, got.length - n)) > 0; ) {
+                n += r;
+            }
+            assertArrayEquals(odd, Arrays.copyOf(got, n));
+        }
+        // A hidden line keeps the line end it had.
+        assertEquals("ge_username (hidden)\r\nvsync = true", zipText(zip, "user/ge.toml"));
+    }
+
+    @Test
+    public void hidingLeavesOrdinaryLinesAlone() {
+        java.util.List<String> values = Arrays.asList("Operative7", "play.example.net");
+        assertEquals("[info] GEFPS avg=60.0 low1=58.1",
+                LogBundle.hide("[info] GEFPS avg=60.0 low1=58.1", values));
+        assertEquals("resolution_scale = 2", LogBundle.hide("resolution_scale = 2", values));
+        assertEquals("joined as (hidden)", LogBundle.hide("joined as Operative7", values));
+        assertEquals("to (hidden):2004", LogBundle.hide("to Play.Example.NET:2004", values));
+        assertEquals("ge_online_port (hidden)", LogBundle.hide("ge_online_port = 2004", values));
+        assertEquals("", LogBundle.hide("", values));
+    }
+
+    @Test
+    public void aNameIsHiddenOnlyWhereItStandsAlone() {
+        // A player may be called something a log is full of. Inside a longer word
+        // or number it is not their name, and hiding it there only spoils the log.
+        java.util.List<String> values = Arrays.asList("game", "127.0.0.1");
+        assertEquals("[info] gamepad 1 connected",
+                LogBundle.hide("[info] gamepad 1 connected", values));
+        assertEquals("peer 127.0.0.10 seen", LogBundle.hide("peer 127.0.0.10 seen", values));
+        // Next to anything that is not a letter or a digit, it is.
+        assertEquals("joined as (hidden).", LogBundle.hide("joined as Game.", values));
+        assertEquals("'(hidden)' at (hidden):2004",
+                LogBundle.hide("'game' at 127.0.0.1:2004", values));
+        assertEquals("profile_(hidden).dat", LogBundle.hide("profile_Game.dat", values));
+        assertEquals("(hidden) (hidden)", LogBundle.hide("game GAME", values));
+    }
+
+    @Test
+    public void veryShortNamesAreNotSearchedFor() throws Exception {
+        // Hiding every "ab" in a log would chew it up and hide nothing worth hiding;
+        // the setting's own lines are still hidden.
+        write(new File(files, "user/ge.toml"), "ge_username = \"ab\"\n");
+        write(new File(files, "ge.log"), "[info] cable grabbed\n[info] GECFG active ge_username = \"ab\"\n");
+        File zip = LogBundle.writeForSharing(files, new File(tmp.getRoot(), "cache/share"), "s");
+        assertNotNull(zip);
+        assertTrue(zipText(zip, "ge.log").contains("cable grabbed"));
+        assertFalse(zipText(zip, "ge.log").contains("\"ab\""));
+    }
+
+    @Test
+    public void sharedBundleReplacesTheOneBefore() throws Exception {
+        aSessionWithOnlinePlay();
+        File share = new File(tmp.getRoot(), "cache/share");
+        File first = LogBundle.writeForSharing(files, share, "20261225-130000");
+        File second = LogBundle.writeForSharing(files, share, "20261225-130500");
+        assertNotNull(first);
+        assertNotNull(second);
+        assertFalse(first.exists());
+        assertTrue(second.exists());
+        assertEquals(1, share.list().length);
+    }
+
+    @Test
+    public void nothingToShareGivesNoBundle() throws Exception {
+        assertNull(LogBundle.writeForSharing(files, new File(tmp.getRoot(), "cache/share"), "s"));
     }
 }

@@ -151,6 +151,17 @@ bool Clock24() {
   return call.env()->CallBooleanMethod(call.activity(), call.method()) == JNI_TRUE;
 }
 
+bool ShareLogs() {
+  REXKRNL_INFO("GESHELL sharing the logs");
+  // So that what is packed ends with what has just happened.
+  rex::FlushLogging();
+  ActivityCall call("share logs", "shareLogs", "()Z");
+  if (!call.ready()) {
+    return false;
+  }
+  return call.env()->CallBooleanMethod(call.activity(), call.method()) == JNI_TRUE;
+}
+
 bool PublishScreenshot(const std::string& path) {
   ActivityCall call("publish screenshot", "publishScreenshot", "(Ljava/lang/String;)Z");
   if (!call.ready()) {

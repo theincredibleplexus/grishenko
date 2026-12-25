@@ -91,5 +91,14 @@
 
             <meta-data android:name="android.app.lib_name" android:value="ge" />
         </activity>
+
+        <!-- Hands the log bundle made by the menu's SHARE LOGS to the app the
+             player picks, and nothing else. Not exported: an app can read only
+             the one address it was given leave for. -->
+        <provider
+            android:name="com.sunjaycy.goldeneye.LogShareProvider"
+            android:authorities="${applicationId}.logshare"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

@@ -49,6 +49,7 @@ enum class ActionId : uint8_t {
   kChangeFolder,
   kSaves,
   kScreenshot,
+  kShareLogs,
 };
 
 // One setting given one value.

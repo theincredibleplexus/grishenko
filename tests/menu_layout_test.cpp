@@ -479,6 +479,13 @@ TEST_CASE("layout: the game page fits on the screen without scrolling", "[layout
   }
 }
 
+// On Android the logs are in a folder only the app can open; on a desktop they
+// are ordinary files beside the game, to be attached like any other.
+TEST_CASE("layout: the logs can be shared where the app keeps them to itself", "[layout]") {
+  CHECK(HasAction(Handheld(), ActionId::kShareLogs));
+  CHECK_FALSE(HasAction(Desktop(), ActionId::kShareLogs));
+}
+
 TEST_CASE("layout: picture styles come from the game", "[layout]") {
   const Env env = Desktop();
   const Row* row = RowFor(env, "@picture_style");
