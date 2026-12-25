@@ -354,6 +354,28 @@ public class SaveArchiveTest {
     }
 
     @Test
+    public void whatWasJustSetAsideIsKeptEvenIfTheClockWentBack() throws Exception {
+        for (int i = 0; i < SaveArchive.KEEP_REPLACED; i++) {
+            aSavedGame("old " + i);
+            write(new File(staging, SAVE), "save new " + i);
+            SaveArchive.swapIn(user, staging, replaced, NOW + i * 60_000L);
+        }
+        // The device's clock was reset (a battery run flat): this import's
+        // folder is named for a time before all the others.
+        aSavedGame("mine");
+        write(new File(staging, SAVE), "save imported");
+        File kept = SaveArchive.swapIn(user, staging, replaced, NOW - 400L * 24 * 3600 * 1000);
+        assertNotNull(kept);
+        assertTrue("what the import replaced is still there", kept.isDirectory());
+        assertArrayEquals("save mine".getBytes(StandardCharsets.UTF_8),
+                read(new File(kept, SAVE)));
+        // Still no more than the last few sets.
+        String[] sets = replaced.list();
+        assertNotNull(sets);
+        assertEquals(SaveArchive.KEEP_REPLACED, sets.length);
+    }
+
+    @Test
     public void twoImportsInTheSameSecondBothKeepWhatWasThere() throws Exception {
         aSavedGame("first");
         write(new File(staging, SAVE), "save second");

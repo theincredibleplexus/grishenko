@@ -351,7 +351,7 @@ final class SaveArchive {
             throw new IOException("could not move the imported saved games into place");
         }
         clear(stagingDir);
-        prune(replacedDir, KEEP_REPLACED);
+        prune(replacedDir, KEEP_REPLACED, kept);
         return kept;
     }
 
@@ -373,15 +373,29 @@ final class SaveArchive {
         throw new IOException("could not make a folder in " + dir);
     }
 
-    /** Deletes all but the newest keep folders of dir (they sort by name). */
-    static void prune(File dir, int keep) {
+    /**
+     * Deletes all but the newest keep folders of dir (they sort by name).
+     * spare, if there is one, is always among those kept: a folder made a
+     * moment ago sorts first when the device's clock has been set back.
+     */
+    static void prune(File dir, int keep, File spare) {
         String[] names = dir.list();
         if (names == null) {
             return;
         }
         Arrays.sort(names);
-        for (int i = 0; i < names.length - keep; i++) {
-            deleteTree(new File(dir, names[i]));
+        List<String> older = new ArrayList<>();
+        boolean spared = false;
+        for (String name : names) {
+            if (spare != null && name.equals(spare.getName())) {
+                spared = true;
+            } else {
+                older.add(name);
+            }
+        }
+        int keepOlder = spared ? keep - 1 : keep;
+        for (int i = 0; i < older.size() - keepOlder; i++) {
+            deleteTree(new File(dir, older.get(i)));
         }
     }
 
