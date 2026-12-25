@@ -24,6 +24,7 @@ add_subdirectory("${REXSDK_DIR}/thirdparty/catch2" catch2 EXCLUDE_FROM_ALL)
 set(GE_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../src")
 
 add_executable(ge_unit_tests
+    gpu_wait_rules_test.cpp
     gyro_rules_test.cpp
     hold_rules_test.cpp
     menu_image_test.cpp

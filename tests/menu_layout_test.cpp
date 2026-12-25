@@ -196,6 +196,12 @@ TEST_CASE("layout: saved games can be exported and imported where the app keeps 
   CHECK_FALSE(HasAction(Desktop(), ActionId::kSaves));
 }
 
+TEST_CASE("layout: resting between frames can be switched off on every device", "[layout]") {
+  // On by default; the switch is the way back if a device misbehaves with it.
+  CHECK(ReachableSettings(Handheld()).count("ge_calm_wait") == 1);
+  CHECK(ReachableSettings(Desktop()).count("ge_calm_wait") == 1);
+}
+
 TEST_CASE("layout: the weapon wheel has its switch wherever a controller is used", "[layout]") {
   CHECK(ReachableSettings(Handheld()).count("ge_weapon_wheel") == 1);
   CHECK(ReachableSettings(Desktop()).count("ge_weapon_wheel") == 1);

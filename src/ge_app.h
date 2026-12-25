@@ -38,6 +38,7 @@
 #include "ge_input_map.h"
 #include "ge_replay.h"
 #include "ge_touchpad.h"
+#include "ge_gpu_wait.h"
 #include "ge_gyro.h"
 #include "ge_rumble.h"
 #include "ge_wheel.h"
@@ -370,6 +371,7 @@ class GeApp : public rex::ReXApp {
     ge::inputmap::Init();
     ge::rumble::Init();
     ge::gyro::Start();
+    ge::gpuwait::Start();
 
     // Install the input record/replay/bench harness before the guest starts
     // polling gamepad state. quit_requester mirrors the pause menu's on_quit

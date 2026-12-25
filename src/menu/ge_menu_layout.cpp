@@ -417,6 +417,9 @@ constexpr Row kAdvancedRows[] = {
            "Matches frames to the screen to stop tearing."),
     Choice("game.advanced.frame_limit", "FRAME LIMIT", "max_fps", kFrameLimit,
            "Ignored while V Sync is on. The game runs at 60 at most."),
+    Toggle("game.advanced.calm_wait", "REST BETWEEN FRAMES", "ge_calm_wait",
+           "While it waits for each picture the game sleeps in short steps instead of keeping "
+           "a processor core busy. Less heat, longer battery, the same picture."),
     Slider("game.advanced.gpu_throttle", "GPU THROTTLE", "ge_gpu_throttle_us", 0, 500, 10, 0,
            "Microseconds the picture worker rests between batches. Raise it if the picture "
            "freezes; higher adds a little delay. 0 is off."),

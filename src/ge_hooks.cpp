@@ -20,6 +20,8 @@
 #include "ge_init.h"   // PPCRegister/PPCContext + generated function decls
 #include "ge_fps.h"    // ge::FpsOnFrame (guest-FPS benchmark recorder)
 #include "ge_gamestate.h"  // ge::gamestate::OnFrame (game-state bridge pump)
+#include "ge_gpu_wait.h"        // resting while the game waits for the picture
+#include "ge_gpu_wait_rules.h"
 #include "ge_gyro.h"
 #include "ge_wheel.h"      // ge::wheel::OnPad (weapon wheel on the weapon button)
 #include "ge_dualscreen.h"  // ge::DualScreen (second-screen weapon menu pacing)
@@ -206,6 +208,8 @@ std::atomic<uint32_t> g_present_tb{0};
 // stretch, not per poll). Logged in the GEWATCHDOG STALL dump so a captured
 // lock-up shows whether the render-side skip-bit fallback fired.
 std::atomic<uint32_t> g_skipbit_fallback_fires{0};
+// Frames really drawn so far (the GEGPU rendered# count).
+std::atomic<uint32_t> g_frames_drawn{0};
 inline rex::graphics::CommandProcessor* ge_cp() {
   auto* ks = rex::system::kernel_state();
   if (!ks) return nullptr;
@@ -744,13 +748,36 @@ inline void ge_start_watchdog_once() {
 // then measures real elapsed ticks exactly like console -> correct pacing.
 void ge_dbg_now(PPCRegister& r9, PPCRegister& r30) {
   PPCContext* ctx; uint8_t* base; getcb(ctx, base);
-  uint32_t t = (uint32_t)REX_QUERY_TIMEBASE();
-  if (r9.u32) ST32(base, r9.u32 + 0x58, t);
-  r30.u32 = t;
 
   uint32_t dev = ctx->r29.u32;
   uint32_t idblk = ctx->r11.u32;
   uint32_t ws = ctx->r31.u32;
+
+  // Rest first, look afterwards. The six GPU-completion waits poll this
+  // routine in a tight loop, a quarter of a million times a frame, and the
+  // main thread kept a whole core busy doing it. What a wait needs is for the
+  // rexglue CP worker (the thread that advances the ring read pointer / swap
+  // counter) and the vblank to get on with the frame, so once a wait is a
+  // fraction of a millisecond old this thread sleeps briefly before each look
+  // (ge_calm_wait). Early in a wait, with resting off, and all through
+  // start-up it does what it always did (see the yield below).
+  //
+  // The sleep comes before everything else so that what this poll reports is
+  // fresh when the game acts on it: the game checks whether its wait is over
+  // straight after this returns. The game stamps every wait with its start
+  // (sub_82198A90, +20 of the wait's record).
+  const uint32_t wait_stamp = ws ? LD32(base, ws + 20) : 0u;
+  bool rested = false;
+  if (ws && ge::gpuwait::RestFirst(
+                ge::gpuwait::Calm(g_frames_drawn.load(std::memory_order_relaxed)),
+                static_cast<uint32_t>(REX_QUERY_TIMEBASE()) - wait_stamp)) {
+    ge::gpuwait::RestOnce();
+    rested = true;
+  }
+
+  uint32_t t = (uint32_t)REX_QUERY_TIMEBASE();
+  if (r9.u32) ST32(base, r9.u32 + 0x58, t);
+  r30.u32 = t;
 
   // Feed the freeze watchdog (stash device pointers, count polls, start thread).
   g_ge_device.store(dev, std::memory_order_relaxed);
@@ -803,52 +830,47 @@ void ge_dbg_now(PPCRegister& r9, PPCRegister& r30) {
   // Only SET it when the wait has genuinely stalled (~80ms, far above any real
   // frame): that forces sub_82198C28 to return 0 next iteration so the guest
   // stops blocking on a GPU completion the CP cannot deliver -- breaking the
-  // spinlock cascade / freeze. The game re-clears it on its own next frame, so
-  // this stays a one-shot "proceed past this stall", not a permanent skip.
-  static thread_local uint32_t s_wait_start = 0;
-  static thread_local bool s_waiting = false;
-  static thread_local bool s_fallback_counted = false;
-  if (!drawn) {
-    if (!s_waiting) { s_waiting = true; s_wait_start = t; s_fallback_counted = false; }
-    else if ((uint32_t)(t - s_wait_start) > 4000000u) {  // ~80ms @49.875MHz
-      drawn = true;
-      if (dev) base[dev + 10941u] |= 0x02u;   // stalled: skip this GPU wait
-      // Count once per stall episode (this branch re-runs every poll while the
-      // stall persists); the watchdog reports it as a residual-mechanism signal.
-      if (!s_fallback_counted) {
-        s_fallback_counted = true;
-        g_skipbit_fallback_fires.fetch_add(1, std::memory_order_relaxed);
-      }
-    }
-    // The six GPU-completion waits poll this routine. Yield the core back so the
-    // rexglue CP worker (the thread that advances the ring read pointer / swap
-    // counter to satisfy (a)/(b)) can run; we re-check (a)/(b) on the next poll.
+  // spinlock cascade / freeze.
+  // Measured since: nothing in the game clears bit 2 again, and from then on
+  // sub_82198C28 returns before it reaches this hook, so a stall that gets
+  // this far leaves the picture frozen for good (the watchdog's "SKIP-BIT
+  // LATCHED"). It must only ever be said of one real wait.
+  //
+  // So each wait is timed on its own: a new stamp starts the count again. It
+  // used to run on from one wait into the next whenever a wait ended without
+  // a poll seeing the picture finished. That is rare while this thread polls
+  // flat out, and common the moment it sleeps between polls: the waits of
+  // five frames then added up to 80 ms, the skip bit was set, and since the
+  // game never clears that bit the picture stayed frozen (the freeze that both
+  // earlier attempts at a sleeping wait ran into). ge_gpu_wait_rules.h.
+  static thread_local ge::gpuwait::Clock s_clock;
+  const ge::gpuwait::Seen seen = ge::gpuwait::Poll(s_clock, wait_stamp, t, drawn);
+  if (seen.finished_ticks) {
+    // The wait before this one is over: bill its length to the per-frame
+    // stage counters (guest timebase ticks -> us; /50 approximates the
+    // 49.875MHz timebase within 0.25%). Summed across ALL waiting guest
+    // threads, so it reads as total thread-time waiting on the GPU.
+    rex::perf::IncrementCounter(rex::perf::CounterId::kGuestGpuWaitUs,
+                                static_cast<int64_t>(seen.finished_ticks / 50u));
+  }
+  if (seen.stalled) {
+    drawn = true;
+    if (dev) base[dev + 10941u] |= 0x02u;   // stalled: skip this GPU wait
+    // Count once per stall episode (this branch re-runs every poll while the
+    // stall persists); the watchdog reports it as a residual-mechanism signal.
+    if (seen.first_time) g_skipbit_fallback_fires.fetch_add(1, std::memory_order_relaxed);
+  } else if (ge::gpuwait::YieldAfter(rested, drawn)) {
+    // A poll that did not sleep and found the picture unfinished: yield the
+    // core back so the CP worker can run; (a)/(b) are checked again on the
+    // next poll.
     //
-    // This is now unified across arches. It used to be arch-gated: arm64 blocked
-    // on rex_ge_cp_wait_progress because a tight yield busy-spin from dozens of
-    // guest threads oversubscribed the few handheld cores and starved the CP
-    // worker (the fence never advanced -> freeze). But the blocking wait
-    // re-checks only every ~2ms, so the ~80ms skip-bit fallback above latches and the game
-    // wedges (render skipped every frame) -- the SAME freeze the desktop bisect
-    // (commit 9dd0258) pinned on the blocking wait. The real fix is to stop the
-    // starvation at its source: the CP worker is now created at kAboveNormal
-    // priority (command_processor.cpp), so it stays scheduled even while guest
-    // threads yield-spin -- making the proven-good desktop yield path correct on
-    // arm64 too. Keep the yield; the rexglue handshake API stays defined as a
-    // cheap escape hatch if the priority boost ever proves insufficient.
-    if (!drawn) {
-      std::this_thread::yield();
-    }
-  } else {
-    if (s_waiting) {
-      // Wait episode over: bill the yield-spin to the per-frame stage
-      // counters (guest timebase ticks -> us; /50 approximates the 49.875MHz
-      // timebase within 0.25%). Summed across ALL waiting guest threads, so
-      // it reads as total thread-time blocked on the GPU, not wall time.
-      rex::perf::IncrementCounter(rex::perf::CounterId::kGuestGpuWaitUs,
-                                  static_cast<int64_t>((uint32_t)(t - s_wait_start) / 50u));
-    }
-    s_waiting = false;
+    // History: arm64 once blocked here on rex_ge_cp_wait_progress, because the
+    // yield-spin from dozens of guest threads starved the CP worker on the few
+    // handheld cores. That wedged the game (see the note on the wait's clock
+    // above), so the CP worker was boosted to kAboveNormal instead
+    // (command_processor.cpp) and both arches went back to the yield. The
+    // boost stays; it is what keeps this path sound.
+    std::this_thread::yield();
   }
 
   if (dev && idblk && idblk < 0xFFFFFFFEu && drawn) {
@@ -881,7 +903,7 @@ void ge_dbg_now(PPCRegister& r9, PPCRegister& r30) {
     // the best-frame metric). A CAS makes exactly one caller win each distinct
     // submit value, so OnFrame() fires once per real frame.
     static std::atomic<uint32_t> s_last_submit{0};
-    static std::atomic<uint32_t> rendered{0};
+    std::atomic<uint32_t>& rendered = g_frames_drawn;
     uint32_t prev_submit = s_last_submit.load(std::memory_order_relaxed);
     if (submit != prev_submit &&
         s_last_submit.compare_exchange_strong(prev_submit, submit,
