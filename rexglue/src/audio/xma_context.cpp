@@ -224,6 +224,52 @@ void XmaContext::Release() {
   std::memset(context_ptr, 0, sizeof(XMA_CONTEXT_DATA));
 }
 
+namespace {
+
+// The fixed part of what a checkpoint keeps; the decoded frame follows it.
+struct KeptContext {
+  uint8_t allocated;
+  uint8_t enabled;
+  uint8_t disable_requested;
+  uint8_t loop_start_skip_pending;
+  int32_t remaining_subframe_blocks_in_output_buffer;
+  uint8_t current_frame_remaining_subframes;
+  uint8_t loop_frame_output_limit;
+  uint8_t reserved[2];
+};
+static_assert(sizeof(KeptContext) == 12);
+
+}  // namespace
+
+void XmaContext::SaveCheckpoint(stream::ByteStream* stream) {
+  std::lock_guard<std::mutex> lock(lock_);
+  static_assert(kCheckpointBytes == sizeof(KeptContext) + sizeof(raw_frame_));
+  KeptContext kept = {};
+  kept.allocated = is_allocated();
+  kept.enabled = is_enabled();
+  kept.disable_requested = disable_requested_.load(std::memory_order_acquire);
+  kept.loop_start_skip_pending = loop_start_skip_pending_;
+  kept.remaining_subframe_blocks_in_output_buffer = remaining_subframe_blocks_in_output_buffer_;
+  kept.current_frame_remaining_subframes = current_frame_remaining_subframes_;
+  kept.loop_frame_output_limit = loop_frame_output_limit_;
+  stream->Write(&kept, sizeof(kept));
+  stream->Write(raw_frame_.data(), raw_frame_.size());
+}
+
+void XmaContext::RestoreCheckpoint(stream::ByteStream* stream) {
+  std::lock_guard<std::mutex> lock(lock_);
+  KeptContext kept;
+  stream->Read(&kept, sizeof(kept));
+  stream->Read(raw_frame_.data(), raw_frame_.size());
+  set_is_allocated(kept.allocated != 0);
+  set_is_enabled(kept.enabled != 0);
+  disable_requested_.store(kept.disable_requested != 0, std::memory_order_release);
+  loop_start_skip_pending_ = kept.loop_start_skip_pending != 0;
+  remaining_subframe_blocks_in_output_buffer_ = kept.remaining_subframe_blocks_in_output_buffer;
+  current_frame_remaining_subframes_ = kept.current_frame_remaining_subframes;
+  loop_frame_output_limit_ = kept.loop_frame_output_limit;
+}
+
 void XmaContext::SwapInputBuffer(XMA_CONTEXT_DATA* data) {
   if (data->current_buffer == 0) {
     data->input_buffer_0_valid = 0;

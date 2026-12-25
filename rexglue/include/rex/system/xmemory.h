@@ -218,6 +218,19 @@ class BaseHeap {
   bool Save(stream::ByteStream* stream);
   bool Restore(stream::ByteStream* stream);
 
+  // A checkpoint is the heap as it is at one moment, to be put back later in
+  // the same run (see Memory::SaveCheckpoint): its page table and, with
+  // contents, what every committed page holds. Without contents it is the
+  // page table alone, for a heap that is another view of memory kept
+  // elsewhere.
+  size_t CheckpointBytes(bool contents);
+  void SaveCheckpoint(stream::ByteStream* stream, bool contents);
+  // Whether a checkpoint of this heap is next in the stream. Moves the stream
+  // past it if so, and changes nothing else.
+  bool CheckCheckpoint(stream::ByteStream* stream, bool contents);
+  // Puts the heap back. The stream must have passed CheckCheckpoint.
+  void RestoreCheckpoint(stream::ByteStream* stream, bool contents);
+
   void Reset();
 
  protected:
@@ -503,6 +516,22 @@ class Memory {
 
   bool Save(stream::ByteStream* stream);
   bool Restore(stream::ByteStream* stream);
+
+  // A checkpoint is all of guest memory as it is at one moment, to be put
+  // back later in the same run: every heap's page table and what its pages
+  // hold. Unlike Save/Restore it is copied in long runs, without a host call
+  // for every page, so it takes a fraction of a second instead of many.
+  //
+  // The caller makes sure nothing runs guest code or reads or writes guest
+  // memory meanwhile. Only memory is put back; whatever else describes the
+  // guest (thread registers, kernel objects, the graphics and sound systems)
+  // is the caller's to match.
+  //
+  // CheckpointBytes is the room SaveCheckpoint needs now. RestoreCheckpoint
+  // refuses, changing nothing, what is not a checkpoint of this memory.
+  size_t CheckpointBytes();
+  void SaveCheckpoint(stream::ByteStream* stream);
+  bool RestoreCheckpoint(stream::ByteStream* stream);
 
   //==========================================================================
   // Recompiled Code Function Table API

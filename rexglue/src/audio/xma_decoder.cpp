@@ -262,6 +262,49 @@ void XmaDecoder::ReleaseContext(uint32_t guest_ptr) {
   context_bitmap_.Release(context_id);
 }
 
+namespace {
+constexpr uint32_t kCheckpointMagic = memory::make_fourcc("XMCK");
+}  // namespace
+
+size_t XmaDecoder::CheckpointBytes() const {
+  return sizeof(uint32_t) * 2 + sizeof(register_file_.values) +
+         context_bitmap_.data().size() * sizeof(uint64_t) +
+         kContextCount * XmaContext::kCheckpointBytes;
+}
+
+void XmaDecoder::SaveCheckpoint(stream::ByteStream* stream) {
+  assert_true(paused_);
+  const std::vector<uint64_t>& held = context_bitmap_.data();
+  stream->Write(kCheckpointMagic);
+  stream->Write(static_cast<uint32_t>(held.size()));
+  stream->Write(register_file_.values, sizeof(register_file_.values));
+  stream->Write(held.data(), held.size() * sizeof(uint64_t));
+  for (XmaContext& context : contexts_) {
+    context.SaveCheckpoint(stream);
+  }
+}
+
+bool XmaDecoder::RestoreCheckpoint(stream::ByteStream* stream) {
+  assert_true(paused_);
+  std::vector<uint64_t>& held = context_bitmap_.data();
+  const size_t start = stream->offset();
+  if (stream->data_length() - start < CheckpointBytes() ||
+      stream->Read<uint32_t>() != kCheckpointMagic ||
+      stream->Read<uint32_t>() != static_cast<uint32_t>(held.size())) {
+    stream->set_offset(start);
+    return false;
+  }
+  stream->Read(register_file_.values, sizeof(register_file_.values));
+  stream->Read(held.data(), held.size() * sizeof(uint64_t));
+  for (XmaContext& context : contexts_) {
+    context.RestoreCheckpoint(stream);
+  }
+  // Requests made since belong to a moment the guest no longer remembers.
+  std::lock_guard<std::mutex> lock(kick_lock_);
+  kicked_contexts_ = {};
+  return true;
+}
+
 bool XmaDecoder::BlockOnContext(uint32_t guest_ptr, bool poll) {
   auto context_id = GetContextId(guest_ptr);
   assert_true(context_id >= 0);
@@ -327,6 +370,19 @@ void XmaDecoder::WriteRegister(uint32_t addr, uint32_t value) {
     for (int i = 0; value && i < 32; ++i, value >>= 1) {
       if (value & 1) {
         contexts_[base_context_id + i].Enable();
+        // The guest and the decoder disagree on who holds this context. No
+        // work will be done on it, and the guest waits out its whole time
+        // limit below, every time. Worth a line in the log: this is what a
+        // sound that has gone silent and a slow sound thread look like.
+        if (!contexts_[base_context_id + i].is_allocated()) {
+          static std::atomic<uint32_t> count{0};
+          const uint32_t n = ++count;
+          if (n == 1 || n % 1000 == 0) {
+            REXAPU_WARN("GEAUDIO: the game asked for work on decoder context {}, which it does "
+                        "not hold (#{})",
+                        base_context_id + i, n);
+          }
+        }
       }
     }
 

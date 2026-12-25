@@ -77,6 +77,11 @@ class Clock {
   // The guest's vertical-blank interrupt is paced off the same count and so
   // stops with it. Wall-clock queries (QueryGuestSystemTime) are not held.
   static void HoldGuestTicks(bool hold);
+  // Puts the guest tick count back to an earlier value, held or not. For a
+  // guest that is itself put back to an earlier moment (its memory replaced
+  // with a copy taken then): its clock must read what it read at that moment.
+  // Never moves the count forward.
+  static void RewindGuestTicks(uint64_t guest_tick_count);
   static bool guest_ticks_held();
   // Queries the guest time, in FILETIME format, accounting for scaling.
   static uint64_t QueryGuestSystemTime();

@@ -26,6 +26,7 @@
 #include <rex/system/xtypes.h>
 #include <rex/thread.h>
 #include <rex/thread/mutex.h>
+#include <rex/thread/wait_gate.h>
 
 namespace rex::system {
 
@@ -322,6 +323,25 @@ class XThread : public XObject {
   static uint32_t GetLastError();
   static void SetLastError(uint32_t error_code);
 
+  // The gate every guest thread passes on its way out of a blocking wait.
+  // Closing it, and then waiting until no other guest thread is kRunning, is
+  // how the guest is brought to a stop while its memory is copied or
+  // replaced: a thread that is blocked is left blocked, and one that wakes up
+  // stays in host code until the gate opens. The thread that closes the gate
+  // must not make a blocking kernel wait itself before it opens it again.
+  static rex::thread::WaitGate& wait_gate();
+  // Where this thread is, for whoever closed the gate.
+  rex::thread::WaitGate::Where wait_gate_where() const { return wait_gate_member_.where(); }
+  // Around a blocking wait made by the calling thread, in the kernel's wait
+  // functions. Does nothing on a thread the guest did not create.
+  class WaitPassage {
+   public:
+    WaitPassage();
+
+   private:
+    rex::thread::WaitGate::Passage passage_;
+  };
+
   const CreationParams* creation_params() const { return &creation_params_; }
   uint32_t tls_ptr() const { return tls_static_address_; }
   uint32_t pcr_ptr() const { return pcr_address_; }
@@ -415,6 +435,7 @@ class XThread : public XObject {
   uint32_t stack_base_ = 0;        // High address
   uint32_t stack_limit_ = 0;       // Low address
   bool guest_thread_ = false;
+  rex::thread::WaitGate::Member wait_gate_member_;
   bool main_thread_ = false;  // Entry-point thread
   // Atomic: written by the thread itself in Exit/Terminate, read cross-thread by
   // KernelState::TerminateTitle's cooperative drain.

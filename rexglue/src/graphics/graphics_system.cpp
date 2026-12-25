@@ -442,6 +442,32 @@ bool GraphicsSystem::Save(::rex::stream::ByteStream* stream) {
   return command_processor_->Save(stream);
 }
 
+size_t GraphicsSystem::CheckpointBytes() const {
+  return sizeof(uint32_t) * 2 + CommandProcessor::kCheckpointBytes;
+}
+
+void GraphicsSystem::SaveCheckpoint(::rex::stream::ByteStream* stream) {
+  stream->Write<uint32_t>(interrupt_callback_);
+  stream->Write<uint32_t>(interrupt_callback_data_);
+  command_processor_->SaveCheckpoint(stream);
+}
+
+bool GraphicsSystem::RestoreCheckpoint(::rex::stream::ByteStream* stream) {
+  const size_t start = stream->offset();
+  if (stream->data_length() - start < CheckpointBytes()) {
+    return false;
+  }
+  const uint32_t interrupt_callback = stream->Read<uint32_t>();
+  const uint32_t interrupt_callback_data = stream->Read<uint32_t>();
+  if (!command_processor_->RestoreCheckpoint(stream)) {
+    stream->set_offset(start);
+    return false;
+  }
+  interrupt_callback_ = interrupt_callback;
+  interrupt_callback_data_ = interrupt_callback_data;
+  return true;
+}
+
 bool GraphicsSystem::Restore(::rex::stream::ByteStream* stream) {
   interrupt_callback_ = stream->Read<uint32_t>();
   interrupt_callback_data_ = stream->Read<uint32_t>();

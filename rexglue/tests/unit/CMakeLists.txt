@@ -2,8 +2,11 @@
 
 add_executable(unit_tests
     memory/heap_allocation_test.cpp
+    memory/checkpoint_test.cpp
     kernel/object_table_test.cpp
     audio/output_smoothing_test.cpp
+    audio/xma_checkpoint_test.cpp
+    graphics/register_restore_test.cpp
     core/cvar_test.cpp
     core/fiber_test.cpp
     core/sha256_test.cpp
@@ -11,6 +14,7 @@ add_executable(unit_tests
     core/byte_order_test.cpp
     core/chrono_test.cpp
     core/tick_hold_test.cpp
+    core/wait_gate_test.cpp
     codegen/config_test.cpp
     codegen/template_registry_test.cpp
     ppc/import_function_test.cpp

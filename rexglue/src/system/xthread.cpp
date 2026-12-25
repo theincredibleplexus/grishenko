@@ -145,6 +145,17 @@ XThread* XThread::GetCurrentThread() {
   return thread;
 }
 
+rex::thread::WaitGate& XThread::wait_gate() {
+  static rex::thread::WaitGate gate;
+  return gate;
+}
+
+XThread::WaitPassage::WaitPassage()
+    : passage_(XThread::wait_gate(), [] {
+        XThread* thread = GetBoundCurrentXThread();
+        return thread && thread->is_guest_thread() ? &thread->wait_gate_member_ : nullptr;
+      }()) {}
+
 void XThread::CheckTitleTermination() {
   XThread* self = GetBoundCurrentXThread();
   if (self && self->is_guest_thread() && self->is_running() &&
@@ -1040,6 +1051,7 @@ uint32_t XThread::SelfSuspend() {
 #endif
 
 X_STATUS XThread::Delay(uint32_t processor_mode, uint32_t alertable, uint64_t interval) {
+  WaitPassage wait_passage;
   int64_t timeout_ticks = interval;
   uint32_t timeout_ms;
   if (timeout_ticks > 0) {

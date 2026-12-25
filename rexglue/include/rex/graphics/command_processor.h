@@ -147,6 +147,17 @@ class CommandProcessor {
   bool Save(::rex::stream::ByteStream* stream);
   bool Restore(::rex::stream::ByteStream* stream);
 
+  // The command processor's side of a checkpoint (see
+  // memory::Memory::SaveCheckpoint): what Save() keeps, the registers, and the
+  // shaders the guest last loaded, which its commands still to come draw with
+  // without naming them again. The worker must be paused. The shaders are
+  // kept as pointers, so a checkpoint is only good in the process that made it.
+  static constexpr size_t kCheckpointBytes =
+      sizeof(uint32_t) * (7 + RegisterFile::kRegisterCount) + sizeof(uint64_t) * 4;
+  void SaveCheckpoint(::rex::stream::ByteStream* stream);
+  // Refuses what is not a checkpoint of a command processor, changing nothing.
+  bool RestoreCheckpoint(::rex::stream::ByteStream* stream);
+
  protected:
   struct IndexBufferInfo {
     xenos::IndexFormat format = xenos::IndexFormat::kInt16;
@@ -268,7 +279,13 @@ class CommandProcessor {
   std::atomic<bool> worker_running_;
   system::object_ref<system::XHostThread> worker_thread_;
 
+  // Functions other threads ask the worker to run between two rounds of
+  // commands. The count is what the worker's idle spin looks at.
+  std::mutex pending_fns_mutex_;
   std::queue<std::function<void()>> pending_fns_;
+  std::atomic<uint32_t> pending_fn_count_{0};
+  // Signalled by Resume() for the worker held in Pause().
+  thread::Fence resume_fence_;
 
   // MicroEngine binary from PM4_ME_INIT
   std::vector<uint32_t> me_bin_;

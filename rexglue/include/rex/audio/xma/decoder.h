@@ -53,6 +53,16 @@ class XmaDecoder {
   void Pause();
   void Resume();
 
+  // The decoder's side of a checkpoint (see memory::Memory::SaveCheckpoint):
+  // its registers, which contexts the guest holds, and what each context
+  // keeps. Without it a guest that goes back to an earlier moment has sounds
+  // on contexts the decoder has down as given back, and waits out its time
+  // limit on every one of them. The decoder must be paused.
+  size_t CheckpointBytes() const;
+  void SaveCheckpoint(stream::ByteStream* stream);
+  // Refuses what is not a checkpoint of this decoder, changing nothing.
+  bool RestoreCheckpoint(stream::ByteStream* stream);
+
  protected:
   int GetContextId(uint32_t guest_ptr);
 

@@ -29,6 +29,7 @@
 #include <rex/graphics/flags.h>
 #include <rex/graphics/graphics_system.h>
 #include <rex/graphics/pipeline/texture/info.h>
+#include <rex/graphics/register_restore.h>
 #include <rex/graphics/sampler_info.h>
 #include <rex/graphics/xenos.h>
 #include <rex/logging.h>
@@ -310,10 +311,12 @@ void CommandProcessor::RestoreGammaRamp(const reg::DC_LUT_30_COLOR* new_gamma_ra
 }
 
 void CommandProcessor::CallInThread(std::function<void()> fn) {
-  if (pending_fns_.empty() && system::XThread::IsInThread(worker_thread_.get())) {
+  if (pending_fn_count_.load() == 0 && system::XThread::IsInThread(worker_thread_.get())) {
     fn();
   } else {
+    std::lock_guard<std::mutex> lock(pending_fns_mutex_);
     pending_fns_.push(std::move(fn));
+    pending_fn_count_.fetch_add(1);
   }
 }
 
@@ -356,9 +359,14 @@ void CommandProcessor::WorkerThreadMain() {
   }
 
   while (worker_running_) {
-    while (!pending_fns_.empty()) {
-      auto fn = std::move(pending_fns_.front());
-      pending_fns_.pop();
+    while (pending_fn_count_.load() != 0) {
+      std::function<void()> fn;
+      {
+        std::lock_guard<std::mutex> lock(pending_fns_mutex_);
+        fn = std::move(pending_fns_.front());
+        pending_fns_.pop();
+        pending_fn_count_.fetch_sub(1);
+      }
       fn();
     }
 
@@ -384,13 +392,13 @@ void CommandProcessor::WorkerThreadMain() {
         rex::thread::MaybeYield();
         loop_count++;
         write_ptr_index = write_ptr_index_.load();
-      } while (worker_running_ && pending_fns_.empty() &&
+      } while (worker_running_ && pending_fn_count_.load() == 0 &&
                (write_ptr_index == 0xBAADF00D || read_ptr_index_ == write_ptr_index));
       ReturnFromWait();
       PROFILE_CP_IDLE_US(std::chrono::duration_cast<std::chrono::microseconds>(
                              std::chrono::steady_clock::now() - ge_idle_start)
                              .count());
-      if (!worker_running_ || !pending_fns_.empty()) {
+      if (!worker_running_ || pending_fn_count_.load() != 0) {
         continue;
       }
     }
@@ -437,10 +445,15 @@ void CommandProcessor::Pause() {
   }
   paused_ = true;
 
+  // The worker waits on a fence, between two rounds of commands, until
+  // Resume(). Not a thread suspend: on POSIX a thread that was created
+  // suspended does not stay suspended when it later suspends itself (the
+  // resume that started it leaves a wake-up behind), so the worker carried
+  // on running while "paused".
   thread::Fence fence;
-  CallInThread([&fence]() {
+  CallInThread([this, &fence]() {
     fence.Signal();
-    thread::Thread::GetCurrentThread()->Suspend();
+    resume_fence_.Wait();
   });
 
   fence.Wait();
@@ -452,7 +465,7 @@ void CommandProcessor::Resume() {
   }
   paused_ = false;
 
-  worker_thread_->thread()->Resume();
+  resume_fence_.Signal();
 }
 
 bool CommandProcessor::Save(::rex::stream::ByteStream* stream) {
@@ -478,6 +491,43 @@ bool CommandProcessor::Restore(::rex::stream::ByteStream* stream) {
   read_ptr_writeback_ptr_ = stream->Read<uint32_t>();
   write_ptr_index_.store(stream->Read<uint32_t>());
 
+  return true;
+}
+
+namespace {
+constexpr uint32_t kCheckpointMagic = memory::make_fourcc("GCKP");
+}  // namespace
+
+void CommandProcessor::SaveCheckpoint(::rex::stream::ByteStream* stream) {
+  assert_true(paused_);
+  stream->Write(kCheckpointMagic);
+  Save(stream);
+  stream->Write(register_file_->values, sizeof(uint32_t) * RegisterFile::kRegisterCount);
+  stream->Write(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(active_vertex_shader_)));
+  stream->Write(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(active_pixel_shader_)));
+  stream->Write(bin_select_);
+  stream->Write(bin_mask_);
+}
+
+bool CommandProcessor::RestoreCheckpoint(::rex::stream::ByteStream* stream) {
+  assert_true(paused_);
+  const size_t start = stream->offset();
+  if (stream->data_length() - start < kCheckpointBytes ||
+      stream->Read<uint32_t>() != kCheckpointMagic) {
+    stream->set_offset(start);
+    return false;
+  }
+  Restore(stream);
+  std::vector<uint32_t> kept(RegisterFile::kRegisterCount);
+  stream->Read(kept.data(), sizeof(uint32_t) * kept.size());
+  PutBackRegisters(register_file_->values, kept.data(), RegisterFile::kRegisterCount,
+                   [this](uint32_t index, uint32_t value) { WriteRegister(index, value); });
+  active_vertex_shader_ =
+      reinterpret_cast<Shader*>(static_cast<uintptr_t>(stream->Read<uint64_t>()));
+  active_pixel_shader_ =
+      reinterpret_cast<Shader*>(static_cast<uintptr_t>(stream->Read<uint64_t>()));
+  bin_select_ = stream->Read<uint64_t>();
+  bin_mask_ = stream->Read<uint64_t>();
   return true;
 }
 

@@ -17,6 +17,7 @@
 
 #include <rex/kernel.h>
 #include <rex/memory.h>
+#include <rex/stream.h>
 #include <rex/thread.h>
 
 // XMA audio format:
@@ -192,6 +193,14 @@ class XmaContext {
 
   int Setup(uint32_t id, memory::Memory* memory, uint32_t guest_ptr);
   bool Work();
+
+  // What a checkpoint keeps of a context: whether the guest holds it, whether
+  // it has asked for work on it, and the decoded frame not yet handed over.
+  // The guest's own half is in guest memory. The codec's running state stays
+  // as it is, as it does when the guest seeks.
+  static constexpr size_t kCheckpointBytes = 12 + kBytesPerFrameChannel * 2;
+  void SaveCheckpoint(stream::ByteStream* stream);
+  void RestoreCheckpoint(stream::ByteStream* stream);
 
   void Enable();
   bool Block(bool poll);

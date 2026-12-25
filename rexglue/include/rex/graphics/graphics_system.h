@@ -95,6 +95,13 @@ class GraphicsSystem : public system::IGraphicsSystem {
   bool Save(::rex::stream::ByteStream* stream);
   bool Restore(::rex::stream::ByteStream* stream);
 
+  // The drawing side of a checkpoint (see memory::Memory::SaveCheckpoint and
+  // CommandProcessor::SaveCheckpoint). Drawing must be paused.
+  size_t CheckpointBytes() const;
+  void SaveCheckpoint(::rex::stream::ByteStream* stream);
+  // Refuses what is not such a checkpoint, changing nothing.
+  bool RestoreCheckpoint(::rex::stream::ByteStream* stream);
+
  protected:
   GraphicsSystem();
 

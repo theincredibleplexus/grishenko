@@ -92,6 +92,26 @@ class TickHold {
     seq_.fetch_add(1, std::memory_order_acq_rel);
   }
 
+  /// Puts the guest's clock back to an earlier tick, held or not, as when
+  /// the guest itself is put back to an earlier moment: it then reads
+  /// guest_tick and runs on (or stays held) from there. Nothing if the clock
+  /// has not reached guest_tick yet; the clock is never moved forward.
+  template <typename RawNow>
+  void RewindTo(uint64_t guest_tick, RawNow&& raw_now) {
+    std::lock_guard<std::mutex> lock(write_mutex_);
+    seq_.fetch_add(1, std::memory_order_acq_rel);
+    // While held the guest sees the tick the clock stopped at.
+    const uint64_t raw = held_.load(std::memory_order_relaxed)
+                             ? held_at_.load(std::memory_order_relaxed)
+                             : raw_now();
+    const uint64_t hidden = hidden_.load(std::memory_order_relaxed);
+    const uint64_t seen = raw >= hidden ? raw - hidden : 0;
+    if (guest_tick < seen) {
+      hidden_.store(raw - guest_tick, std::memory_order_relaxed);
+    }
+    seq_.fetch_add(1, std::memory_order_acq_rel);
+  }
+
   bool held() const { return held_.load(std::memory_order_acquire); }
 
   /// Raw ticks hidden from the guest by the holds that have ended.

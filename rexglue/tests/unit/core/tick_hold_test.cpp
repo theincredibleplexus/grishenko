@@ -137,3 +137,54 @@ TEST_CASE("tick hold: readers on other threads never see the clock go back",
   CHECK(went_back.load() == 0);
   CHECK_FALSE(hold.held());
 }
+
+// A checkpoint puts the game back at an earlier moment: its clock has to read
+// what it read then, or the game sees the time since as one long frame.
+namespace {
+void RewindAt(TickHold& hold, uint64_t guest_tick, uint64_t raw) {
+  hold.RewindTo(guest_tick, [raw] { return raw; });
+}
+}  // namespace
+
+TEST_CASE("tick hold: a rewound clock reads the earlier tick and runs on from it",
+          "[tick_hold]") {
+  TickHold hold;
+  CHECK(Seen(hold, 5000) == 5000);
+  RewindAt(hold, 2000, 5000);
+  CHECK(Seen(hold, 5000) == 2000);
+  CHECK(Seen(hold, 5100) == 2100);
+}
+
+TEST_CASE("tick hold: a clock rewound while held stands at the earlier tick", "[tick_hold]") {
+  TickHold hold;
+  HoldAt(hold, 5000);
+  RewindAt(hold, 2000, 7000);
+  CHECK(hold.held());
+  CHECK(Seen(hold, 7000) == 2000);
+  CHECK(Seen(hold, 8000) == 2000);
+
+  ReleaseAt(hold, 9000);
+  CHECK(Seen(hold, 9000) == 2000);
+  CHECK(Seen(hold, 9100) == 2100);
+}
+
+TEST_CASE("tick hold: a rewind adds to the time earlier holds hid", "[tick_hold]") {
+  TickHold hold;
+  HoldAt(hold, 1000);
+  ReleaseAt(hold, 4000);
+  CHECK(Seen(hold, 6000) == 3000);
+
+  RewindAt(hold, 2500, 6000);
+  CHECK(Seen(hold, 6000) == 2500);
+  CHECK(Seen(hold, 6400) == 2900);
+}
+
+TEST_CASE("tick hold: a rewind never moves the clock forward", "[tick_hold]") {
+  TickHold hold;
+  RewindAt(hold, 8000, 5000);
+  CHECK(Seen(hold, 5000) == 5000);
+
+  HoldAt(hold, 6000);
+  RewindAt(hold, 6500, 7000);
+  CHECK(Seen(hold, 7000) == 6000);
+}

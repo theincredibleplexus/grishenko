@@ -171,6 +171,10 @@ void Clock::HoldGuestTicks(bool hold) {
   }
 }
 
+void Clock::RewindGuestTicks(uint64_t guest_tick_count) {
+  guest_tick_hold_.RewindTo(guest_tick_count, [] { return UpdateGuestClock(); });
+}
+
 bool Clock::guest_ticks_held() {
   return guest_tick_hold_.held();
 }

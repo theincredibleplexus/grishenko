@@ -727,6 +727,75 @@ bool Memory::Restore(stream::ByteStream* stream) {
   return true;
 }
 
+namespace {
+constexpr uint32_t kMemoryCheckpointMagic = 0x4D434B50;  // 'MCKP'
+constexpr uint32_t kMemoryCheckpointEnd = 0x454E4450;    // 'ENDP'
+}  // namespace
+
+size_t Memory::CheckpointBytes() {
+  return sizeof(uint32_t) + heaps_.v00000000.CheckpointBytes(true) +
+         heaps_.v40000000.CheckpointBytes(true) + heaps_.v80000000.CheckpointBytes(true) +
+         heaps_.v90000000.CheckpointBytes(true) + heaps_.physical.CheckpointBytes(true) +
+         heaps_.vA0000000.CheckpointBytes(false) + heaps_.vC0000000.CheckpointBytes(false) +
+         heaps_.vE0000000.CheckpointBytes(false) + sizeof(uint32_t);
+}
+
+void Memory::SaveCheckpoint(stream::ByteStream* stream) {
+  stream->Write(kMemoryCheckpointMagic);
+  heaps_.v00000000.SaveCheckpoint(stream, true);
+  heaps_.v40000000.SaveCheckpoint(stream, true);
+  heaps_.v80000000.SaveCheckpoint(stream, true);
+  heaps_.v90000000.SaveCheckpoint(stream, true);
+  // Physical memory is kept once, through the view nothing write-protects.
+  // The three views the guest reaches it by keep their page tables only.
+  heaps_.physical.SaveCheckpoint(stream, true);
+  heaps_.vA0000000.SaveCheckpoint(stream, false);
+  heaps_.vC0000000.SaveCheckpoint(stream, false);
+  heaps_.vE0000000.SaveCheckpoint(stream, false);
+  stream->Write(kMemoryCheckpointEnd);
+}
+
+bool Memory::RestoreCheckpoint(stream::ByteStream* stream) {
+  // All of it is checked before any of it is put back.
+  const size_t start = stream->offset();
+  const auto word = [stream](uint32_t expected) {
+    return stream->data_length() - stream->offset() >= sizeof(uint32_t) &&
+           stream->Read<uint32_t>() == expected;
+  };
+  const bool is_checkpoint =
+      word(kMemoryCheckpointMagic) && heaps_.v00000000.CheckCheckpoint(stream, true) &&
+      heaps_.v40000000.CheckCheckpoint(stream, true) &&
+      heaps_.v80000000.CheckCheckpoint(stream, true) &&
+      heaps_.v90000000.CheckCheckpoint(stream, true) &&
+      heaps_.physical.CheckCheckpoint(stream, true) &&
+      heaps_.vA0000000.CheckCheckpoint(stream, false) &&
+      heaps_.vC0000000.CheckCheckpoint(stream, false) &&
+      heaps_.vE0000000.CheckCheckpoint(stream, false) && word(kMemoryCheckpointEnd);
+  stream->set_offset(start);
+  if (!is_checkpoint) {
+    REXSYS_ERROR("Memory::RestoreCheckpoint: not a checkpoint of this memory");
+    return false;
+  }
+
+  stream->Advance(sizeof(uint32_t));
+  heaps_.v00000000.RestoreCheckpoint(stream, true);
+  heaps_.v40000000.RestoreCheckpoint(stream, true);
+  heaps_.v80000000.RestoreCheckpoint(stream, true);
+  heaps_.v90000000.RestoreCheckpoint(stream, true);
+  heaps_.physical.RestoreCheckpoint(stream, true);
+  PhysicalHeap* const views[] = {&heaps_.vA0000000, &heaps_.vC0000000, &heaps_.vE0000000};
+  for (PhysicalHeap* view : views) {
+    view->RestoreCheckpoint(stream, false);
+    // Physical memory changed without a single write through this view.
+    // Whoever watches it for writes (the GPU's copies of guest memory) is
+    // told all of it changed, and stops watching until it asks again.
+    view->TriggerCallbacks(global_critical_region_.Acquire(), view->heap_base(),
+                           view->heap_size(), true, true, true);
+  }
+  stream->Advance(sizeof(uint32_t));
+  return true;
+}
+
 //=============================================================================
 // Recompiled Code Function Table
 //=============================================================================
@@ -1029,6 +1098,231 @@ bool BaseHeap::Restore(stream::ByteStream* stream) {
   }
 
   return true;
+}
+
+namespace {
+
+constexpr uint32_t kHeapCheckpointMagic = 0x48434B50;  // 'HCKP'
+
+// What stands in front of a heap's page table in a checkpoint.
+struct HeapCheckpointHeader {
+  uint32_t magic;
+  uint32_t heap_base;
+  uint32_t page_size;
+  uint32_t page_count;
+  uint32_t contents;
+  uint32_t reserved;
+};
+
+bool IsCommitted(PageEntry page) {
+  return (page.state & memory::kMemoryAllocationCommit) != 0;
+}
+
+// The host can only protect whole host pages.
+bool IsHostPageRange(const uint8_t* address, size_t length) {
+  const size_t host_page = rex::memory::page_size();
+  return reinterpret_cast<uintptr_t>(address) % host_page == 0 && length % host_page == 0;
+}
+
+// Makes a range readable and writable for a copy, whatever it was. A range
+// that is not whole host pages is opened out to them: opening a neighbour
+// costs nothing, a fault in the middle of a copy does.
+void OpenHostRange(uint8_t* address, size_t length) {
+  const uintptr_t host_page = rex::memory::page_size();
+  const uintptr_t begin = reinterpret_cast<uintptr_t>(address) & ~(host_page - 1);
+  const uintptr_t end =
+      (reinterpret_cast<uintptr_t>(address) + length + host_page - 1) & ~(host_page - 1);
+  if (!rex::memory::AllocFixed(reinterpret_cast<void*>(begin), end - begin,
+                               rex::memory::AllocationType::kCommit,
+                               rex::memory::PageAccess::kReadWrite)) {
+    // The copy that follows would fault, or leave the guest half one moment
+    // and half another. Neither is a state to carry on from.
+    FatalError("checkpoint: the host refused to open guest memory");
+  }
+}
+
+// Calls apply(first, last_exclusive, key) for every run of pages in
+// [first, end) that key_of() gives the same key, leaving out the runs it gives
+// no key (-1).
+template <typename KeyOf, typename Apply>
+void ForPageRuns(size_t first, size_t end, KeyOf&& key_of, Apply&& apply) {
+  size_t run_start = first;
+  int run_key = -1;
+  for (size_t page = first; page < end; ++page) {
+    const int key = key_of(page);
+    if (key != run_key) {
+      if (run_key != -1) {
+        apply(run_start, page, run_key);
+      }
+      run_start = page;
+      run_key = key;
+    }
+  }
+  if (run_key != -1) {
+    apply(run_start, end, run_key);
+  }
+}
+
+}  // namespace
+
+size_t BaseHeap::CheckpointBytes(bool contents) {
+  std::lock_guard<std::recursive_mutex> heap_lock(heap_mutex_);
+  size_t bytes = sizeof(HeapCheckpointHeader) + page_table_.size() * sizeof(PageEntry);
+  if (contents) {
+    size_t committed = 0;
+    for (const PageEntry& page : page_table_) {
+      committed += IsCommitted(page) ? 1 : 0;
+    }
+    bytes += committed << page_size_shift_;
+  }
+  return bytes;
+}
+
+void BaseHeap::SaveCheckpoint(stream::ByteStream* stream, bool contents) {
+  std::lock_guard<std::recursive_mutex> heap_lock(heap_mutex_);
+  HeapCheckpointHeader header = {};
+  header.magic = kHeapCheckpointMagic;
+  header.heap_base = heap_base_;
+  header.page_size = page_size_;
+  header.page_count = uint32_t(page_table_.size());
+  header.contents = contents ? 1 : 0;
+  stream->Write(&header, sizeof(header));
+  stream->Write(page_table_.data(), page_table_.size() * sizeof(PageEntry));
+  if (!contents) {
+    return;
+  }
+
+  // Committed pages, in order, a run at a time. Runs the guest may not read
+  // are opened for the copy and closed again after it.
+  const auto readable = [this](size_t page) {
+    if (!IsCommitted(page_table_[page])) {
+      return -1;
+    }
+    return ToPageAccess(page_table_[page].current_protect) == rex::memory::PageAccess::kNoAccess
+               ? 0
+               : 1;
+  };
+  ForPageRuns(0, page_table_.size(), readable, [&](size_t first, size_t end, int can_read) {
+    uint8_t* address = TranslateRelative(first << page_size_shift_);
+    const size_t length = (end - first) << page_size_shift_;
+    if (!can_read) {
+      OpenHostRange(address, length);
+    }
+    stream->Write(address, length);
+    if (!can_read && IsHostPageRange(address, length)) {
+      rex::memory::Protect(address, length, rex::memory::PageAccess::kNoAccess, nullptr);
+    }
+  });
+}
+
+bool BaseHeap::CheckCheckpoint(stream::ByteStream* stream, bool contents) {
+  std::lock_guard<std::recursive_mutex> heap_lock(heap_mutex_);
+  size_t left = stream->data_length() - stream->offset();
+  if (left < sizeof(HeapCheckpointHeader)) {
+    return false;
+  }
+  HeapCheckpointHeader header;
+  stream->Read(&header, sizeof(header));
+  left -= sizeof(header);
+  if (header.magic != kHeapCheckpointMagic || header.heap_base != heap_base_ ||
+      header.page_size != page_size_ || header.page_count != page_table_.size() ||
+      header.contents != (contents ? 1u : 0u)) {
+    return false;
+  }
+  const size_t table_bytes = page_table_.size() * sizeof(PageEntry);
+  if (left < table_bytes) {
+    return false;
+  }
+  size_t content_bytes = 0;
+  if (contents) {
+    const uint8_t* table = stream->data() + stream->offset();
+    for (size_t page = 0; page < page_table_.size(); ++page) {
+      PageEntry entry;
+      std::memcpy(&entry, table + page * sizeof(PageEntry), sizeof(entry));
+      content_bytes += IsCommitted(entry) ? page_size_ : 0;
+    }
+  }
+  left -= table_bytes;
+  if (left < content_bytes) {
+    return false;
+  }
+  stream->Advance(table_bytes + content_bytes);
+  return true;
+}
+
+void BaseHeap::RestoreCheckpoint(stream::ByteStream* stream, bool contents) {
+  std::lock_guard<std::recursive_mutex> heap_lock(heap_mutex_);
+  stream->Advance(sizeof(HeapCheckpointHeader));
+  std::vector<PageEntry> kept(page_table_.size());
+  stream->Read(kept.data(), kept.size() * sizeof(PageEntry));
+
+  const auto host_address = [this](size_t page) {
+    return TranslateRelative(page << page_size_shift_);
+  };
+  const auto host_length = [this](size_t first, size_t end) {
+    return (end - first) << page_size_shift_;
+  };
+  // What the host lets the guest do with a page now, as far as the page table
+  // tells; -1 where it does not (a page that is not in use).
+  const auto access_now = [this](size_t page) {
+    return IsCommitted(page_table_[page]) ? int(ToPageAccess(page_table_[page].current_protect))
+                                          : -1;
+  };
+  const auto access_kept = [&kept](size_t page) {
+    return int(ToPageAccess(kept[page].current_protect));
+  };
+  const auto protect = [&](size_t first, size_t end, int access) {
+    // As everywhere in the heap: only whole host pages can be protected.
+    if (IsHostPageRange(host_address(first), host_length(first, end))) {
+      rex::memory::Protect(host_address(first), host_length(first, end),
+                           static_cast<rex::memory::PageAccess>(access), nullptr);
+    }
+  };
+  const int read_write = int(rex::memory::PageAccess::kReadWrite);
+
+  // Only pages that were committed then are touched. A page put to use since
+  // goes back to being free in the page table and is set up afresh by
+  // whoever allocates it next.
+  ForPageRuns(
+      0, kept.size(), [&kept](size_t page) { return IsCommitted(kept[page]) ? 0 : -1; },
+      [&](size_t first, size_t end, int) {
+        if (!contents) {
+          // Another view of memory kept elsewhere: only what the guest may do
+          // with these pages is put back, where it changed. The key is the
+          // access plus one, as no access at all is a change like any other.
+          ForPageRuns(
+              first, end,
+              [&](size_t page) {
+                return access_now(page) == access_kept(page) ? -1 : access_kept(page) + 1;
+              },
+              [&](size_t run_first, size_t run_end, int key) {
+                protect(run_first, run_end, key - 1);
+              });
+          return;
+        }
+        // Open what cannot be written now, put back what the pages held, then
+        // close what was not writable then.
+        ForPageRuns(
+            first, end, [&](size_t page) { return access_now(page) == read_write ? -1 : 0; },
+            [&](size_t open_first, size_t open_end, int) {
+              OpenHostRange(host_address(open_first), host_length(open_first, open_end));
+            });
+        stream->Read(host_address(first), host_length(first, end));
+        ForPageRuns(
+            first, end,
+            [&](size_t page) {
+              return access_kept(page) == read_write ? -1 : access_kept(page) + 1;
+            },
+            [&](size_t run_first, size_t run_end, int key) {
+              protect(run_first, run_end, key - 1);
+            });
+      });
+
+  page_table_ = std::move(kept);
+  unreserved_page_count_ = 0;
+  for (const PageEntry& page : page_table_) {
+    unreserved_page_count_ += page.state ? 0 : 1;
+  }
 }
 
 void BaseHeap::Reset() {
