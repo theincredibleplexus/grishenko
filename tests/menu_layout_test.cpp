@@ -460,6 +460,25 @@ TEST_CASE("layout: a handheld can be told to keep its resolution when it runs ho
   CHECK(ReachableSettings(Desktop()).count("ge_heat_step_down") == 0);  // no heat reading there
 }
 
+TEST_CASE("layout: the game page offers a screenshot, everywhere", "[layout]") {
+  CHECK(HasAction(Handheld(), ActionId::kScreenshot));
+  CHECK(HasAction(Desktop(), ActionId::kScreenshot));
+}
+
+// The page a player opens to leave or to save: nothing on it should need
+// scrolling to, least of all QUIT GAME.
+TEST_CASE("layout: the game page fits on the screen without scrolling", "[layout]") {
+  const Page* page = FindPage(DefaultLayout(), "game");
+  REQUIRE(page != nullptr);
+  for (const Env& env : {Handheld(), Desktop()}) {
+    int showing = 0;
+    for (const Row& row : page->rows) {
+      showing += Visible(row, env) ? 1 : 0;
+    }
+    CHECK(showing <= 6);
+  }
+}
+
 TEST_CASE("layout: picture styles come from the game", "[layout]") {
   const Env env = Desktop();
   const Row* row = RowFor(env, "@picture_style");

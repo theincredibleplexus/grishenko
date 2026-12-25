@@ -276,6 +276,9 @@ class GeMenuDialog::Actions final : public ge::menu::ActionsPort {
         save();
         if (cb.request_saves) cb.request_saves();
         break;
+      case ActionId::kScreenshot:
+        if (cb.take_screenshot) cb.take_screenshot();
+        break;
     }
   }
 

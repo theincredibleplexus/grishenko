@@ -14,19 +14,34 @@
 
 namespace ge::clock {
 
-Time Local() {
+namespace {
+
+bool Read(std::tm* parts) {
   const std::time_t now = std::time(nullptr);
-  std::tm parts{};
 #ifdef _WIN32
-  if (localtime_s(&parts, &now) != 0) {
-    return {};
-  }
+  return localtime_s(parts, &now) == 0;
 #else
-  if (localtime_r(&now, &parts) == nullptr) {
+  return localtime_r(&now, parts) != nullptr;
+#endif
+}
+
+}  // namespace
+
+Time Local() {
+  std::tm parts{};
+  if (!Read(&parts)) {
     return {};
   }
-#endif
   return {parts.tm_hour, parts.tm_min};
+}
+
+Moment LocalMoment() {
+  std::tm parts{};
+  if (!Read(&parts)) {
+    return {};
+  }
+  return {parts.tm_year + 1900, parts.tm_mon + 1, parts.tm_mday,
+          parts.tm_hour,        parts.tm_min,     parts.tm_sec};
 }
 
 bool TwentyFourHour() {

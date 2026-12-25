@@ -26,6 +26,11 @@ void Show(std::string heading, std::string line);
 // Whether there is a line to draw now.
 bool Showing();
 
+// While the menu is open the notice is drawn as one line in the strip under
+// the menu's rows, where the menu's own short messages go, so that it covers
+// no row, title or button hint. Any thread.
+void SetMenuOpen(bool open);
+
 // Called when a line is put up (on the thread that put it up) and when it has
 // gone (while drawing): the app puts the drawing up and takes it down, on its
 // own thread between frames. Set once, before the first Show.

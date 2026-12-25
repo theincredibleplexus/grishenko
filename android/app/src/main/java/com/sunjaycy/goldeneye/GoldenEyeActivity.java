@@ -1,11 +1,14 @@
 package com.sunjaycy.goldeneye;
 
 import android.app.NativeActivity;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.input.InputManager;
+import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -15,6 +18,7 @@ import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.provider.MediaStore;
 import android.text.format.DateFormat;
 import android.util.Log;
 import android.util.TypedValue;
@@ -29,6 +33,7 @@ import android.widget.TextView;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.FileReader;
 import java.io.InputStream;
@@ -380,6 +385,62 @@ public class GoldenEyeActivity extends NativeActivity {
     public void setMenuOpen(boolean open) {
         menuOpen = open;
         runOnUiThread(this::updateTouchControls);
+    }
+
+    /**
+     * Moves a screenshot the game has written into the device's Pictures, in
+     * the album "GoldenEye 007", where the gallery shows it. Needs no
+     * permission: an app may add pictures of its own. Called from native code
+     * (ge::shell::PublishScreenshot) on the thread that wrote the file. False
+     * if the picture stays where it was written.
+     */
+    public boolean publishScreenshot(String path) {
+        Uri added = null;
+        ContentResolver resolver = getContentResolver();
+        try {
+            File file = new File(path);
+            if (!file.isFile()) {
+                return false;
+            }
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Images.Media.DISPLAY_NAME, file.getName());
+            values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+            values.put(MediaStore.Images.Media.RELATIVE_PATH,
+                    Environment.DIRECTORY_PICTURES + "/GoldenEye 007");
+            values.put(MediaStore.Images.Media.IS_PENDING, 1);
+            added = resolver.insert(
+                    MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                    values);
+            if (added == null) {
+                return false;
+            }
+            try (InputStream in = new FileInputStream(file);
+                 OutputStream out = resolver.openOutputStream(added)) {
+                if (out == null) {
+                    throw new java.io.IOException("the new picture could not be opened");
+                }
+                byte[] buffer = new byte[1 << 16];
+                for (int n = in.read(buffer); n > 0; n = in.read(buffer)) {
+                    out.write(buffer, 0, n);
+                }
+            }
+            values.clear();
+            values.put(MediaStore.Images.Media.IS_PENDING, 0);
+            resolver.update(added, values, null, null);
+            file.delete();
+            ShellDiag.log("screenshot moved to Pictures/GoldenEye 007: " + file.getName());
+            return true;
+        } catch (Throwable t) {
+            ShellDiag.log("screenshot stays in the app folder: " + t);
+            if (added != null) {
+                try {
+                    resolver.delete(added, null, null);  // no half-written picture in the gallery
+                } catch (Throwable ignored) {
+                    // nothing more to do
+                }
+            }
+            return false;
+        }
     }
 
     /**

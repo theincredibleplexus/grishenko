@@ -29,6 +29,7 @@ add_executable(ge_unit_tests
     heat_rules_test.cpp
     menu_status_test.cpp
     notice_rules_test.cpp
+    png_test.cpp
     gyro_rules_test.cpp
     hold_rules_test.cpp
     menu_image_test.cpp
@@ -41,6 +42,7 @@ add_executable(ge_unit_tests
     wheel_rules_test.cpp
     "${GE_SRC}/menu/ge_menu_image.cpp"
     "${GE_SRC}/menu/ge_menu_image_decode.cpp"
+    "${GE_SRC}/ge_png.cpp"
     "${GE_SRC}/menu/ge_menu_layout.cpp"
     "${GE_SRC}/menu/ge_menu_metrics.cpp"
     "${GE_SRC}/menu/ge_menu_nav.cpp"

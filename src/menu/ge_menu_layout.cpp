@@ -389,6 +389,8 @@ constexpr Row kKeyRows[] = {
 
 constexpr Row kGameRows[] = {
     Action("game.resume", "RESUME", ActionId::kResume, "Back to the game."),
+    Action("game.screenshot", "SAVE A SCREENSHOT", ActionId::kScreenshot,
+           "Saves the game's picture as it stands, without this menu over it."),
     SubPage("game.online_open", "ONLINE PLAY", "game.online",
             "Play with friends over a shared server.", kDesktop),
     Action("game.saves", "EXPORT OR IMPORT SAVES", ActionId::kSaves,

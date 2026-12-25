@@ -42,6 +42,8 @@ set(GE_SOURCES
     src/ge_gpu_wait.cpp
     src/ge_heat.cpp
     src/ge_clock.cpp
+    src/ge_png.cpp
+    src/ge_screenshot.cpp
     src/ge_notice.cpp
     src/ge_gyro.cpp
     src/ge_rumble.cpp

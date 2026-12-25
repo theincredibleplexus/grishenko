@@ -151,6 +151,22 @@ bool Clock24() {
   return call.env()->CallBooleanMethod(call.activity(), call.method()) == JNI_TRUE;
 }
 
+bool PublishScreenshot(const std::string& path) {
+  ActivityCall call("publish screenshot", "publishScreenshot", "(Ljava/lang/String;)Z");
+  if (!call.ready()) {
+    return false;
+  }
+  jstring jpath = call.env()->NewStringUTF(path.c_str());
+  if (jpath == nullptr) {
+    call.Fail("the path could not be passed");
+    return false;
+  }
+  const bool moved =
+      call.env()->CallBooleanMethod(call.activity(), call.method(), jpath) == JNI_TRUE;
+  call.env()->DeleteLocalRef(jpath);
+  return moved;
+}
+
 int ScreenRotation() {
   ActivityCall call("screen rotation", "screenRotation", "()I");
   if (!call.ready()) {

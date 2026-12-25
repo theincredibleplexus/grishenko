@@ -42,6 +42,7 @@
 #include "ge_gpu_wait.h"
 #include "ge_heat.h"
 #include "ge_notice.h"
+#include "ge_screenshot.h"
 #include "ge_gyro.h"
 #include "ge_rumble.h"
 #include "ge_wheel.h"
@@ -627,6 +628,7 @@ class GeApp : public rex::ReXApp {
       ge::SetMouselookSuppressed(false);  // re-enable mouse-look on menu close
       ge::inputmap::SetGuestInputSuppressed(false);
       ge::hold::Ask(ge::hold::kMenu, false);
+      ge::notice::SetMenuOpen(false);
       REXKRNL_INFO("GEMENU closed");
     };
     cb.pause_caption = [] { return ge::hold::MenuCaption(); };
@@ -650,6 +652,15 @@ class GeApp : public rex::ReXApp {
       app_context().CallInUIThreadDeferred([this] {
         ge::shell::RequestSaves();  // does not return when it works
         LeaveGame("saved games screen");
+      });
+    };
+    cb.take_screenshot = [this] {
+      // Between frames, not from inside the menu's own drawing.
+      app_context().CallInUIThreadDeferred([this] {
+        auto* graphics = runtime() ? runtime()->graphics_system() : nullptr;
+        ge::screenshot::Take(
+            graphics ? static_cast<rex::graphics::GraphicsSystem*>(graphics)->presenter() : nullptr,
+            user_data_root() / "screenshots");
       });
     };
     cb.get_fullscreen = [this] { return window() && window()->IsFullscreen(); };
@@ -700,6 +711,7 @@ class GeApp : public rex::ReXApp {
     ge::inputmap::SetGuestInputSuppressed(true);
     menu_ = new GeMenuDialog(imgui_drawer(), std::move(cb), opened_with, start_page);
     last_menu_device_ = opened_with;
+    ge::notice::SetMenuOpen(true);
     ge::hold::Ask(ge::hold::kMenu, true);
   }
 

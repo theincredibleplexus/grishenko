@@ -10,6 +10,7 @@
 #pragma once
 
 #include <functional>
+#include <string>
 #include <vector>
 
 namespace ge::shell {
@@ -80,6 +81,11 @@ int BatteryStatus();
 // Whether the owner has the device showing times as 21:05 and not 9:05 PM.
 bool Clock24();
 
+// Moves a picture the game has written into the device's Pictures (the album
+// "GoldenEye 007"), where the gallery shows it. False if it stays where it is.
+// Any thread.
+bool PublishScreenshot(const std::string& path);
+
 #else
 
 inline void SetAwayHandler(std::function<void(bool)>) {}
@@ -91,6 +97,7 @@ inline bool GameOnScreen() { return true; }
 inline int HeatStatus() { return -1; }
 inline int BatteryStatus() { return -1; }
 inline bool Clock24() { return true; }
+inline bool PublishScreenshot(const std::string&) { return false; }
 inline std::vector<int> RefreshRates() { return {}; }
 struct Size {
   int width = 0;
