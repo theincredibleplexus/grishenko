@@ -843,8 +843,21 @@ void ge_dbg_now(PPCRegister& r9, PPCRegister& r30) {
   // five frames then added up to 80 ms, the skip bit was set, and since the
   // game never clears that bit the picture stayed frozen (the freeze that both
   // earlier attempts at a sleeping wait ran into). ge_gpu_wait_rules.h.
+  //
+  // Two more things keep a stall from being called when the picture is in fact
+  // coming back, both measured on the Windows build in the Dam mission:
+  //  - Holding the whole program still for three seconds (what a computer going
+  //    to sleep, a debugger, or Android freezing an app does) froze the picture
+  //    for good: the first poll afterwards saw "80 ms and not finished". Time
+  //    during which this thread was not polling is no longer counted.
+  //  - Holding only the command processor and the vblank thread for 300 ms did
+  //    the same. Once the game is running the limit is two seconds, not 80 ms:
+  //    waiting on costs a hitch, giving up costs the picture. Start-up keeps
+  //    80 ms.
   static thread_local ge::gpuwait::Clock s_clock;
-  const ge::gpuwait::Seen seen = ge::gpuwait::Poll(s_clock, wait_stamp, t, drawn);
+  const ge::gpuwait::Seen seen = ge::gpuwait::Poll(
+      s_clock, wait_stamp, t, drawn,
+      ge::gpuwait::StallLimit(g_frames_drawn.load(std::memory_order_relaxed)));
   if (seen.finished_ticks) {
     // The wait before this one is over: bill its length to the per-frame
     // stage counters (guest timebase ticks -> us; /50 approximates the
@@ -858,7 +871,13 @@ void ge_dbg_now(PPCRegister& r9, PPCRegister& r30) {
     if (dev) base[dev + 10941u] |= 0x02u;   // stalled: skip this GPU wait
     // Count once per stall episode (this branch re-runs every poll while the
     // stall persists); the watchdog reports it as a residual-mechanism signal.
-    if (seen.first_time) g_skipbit_fallback_fires.fetch_add(1, std::memory_order_relaxed);
+    if (seen.first_time) {
+      const uint32_t fires =
+          g_skipbit_fallback_fires.fetch_add(1, std::memory_order_relaxed) + 1u;
+      REXKRNL_WARN("GEPACE the wait for the picture was given up as stuck (time {}, after {} "
+                   "frames): from here the game runs on without waiting for the picture",
+                   fires, g_frames_drawn.load(std::memory_order_relaxed));
+    }
   } else if (ge::gpuwait::YieldAfter(rested, drawn)) {
     // A poll that did not sleep and found the picture unfinished: yield the
     // core back so the CP worker can run; (a)/(b) are checked again on the

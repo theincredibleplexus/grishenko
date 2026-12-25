@@ -21,19 +21,28 @@ bool PollUnfinished(Clock& c, uint32_t wait, uint32_t from, uint32_t length, uin
   return stuck;
 }
 
+// The same, polling every millisecond, and returning what the last poll said.
+Seen PollSteadily(Clock& c, uint32_t wait, uint32_t from, uint32_t length) {
+  Seen last;
+  for (uint32_t at = 0; at <= length; at += kMs) {
+    last = Poll(c, wait, from + at, false);
+  }
+  return last;
+}
+
 }  // namespace
 
-TEST_CASE("gpu wait: a wait is stuck after 80 ms with the picture never finished", "[gpuwait]") {
+TEST_CASE("gpu wait: a wait is stuck after 80 ms of polling with the picture never finished",
+          "[gpuwait]") {
   Clock c;
   const uint32_t wait = 1000;
-  CHECK_FALSE(Poll(c, wait, 1000, false).stalled);
-  CHECK_FALSE(Poll(c, wait, 1000 + kStallTicks, false).stalled);
+  CHECK_FALSE(PollUnfinished(c, wait, 1000, 80 * kMs, kMs));
 
-  const Seen first = Poll(c, wait, 1000 + kStallTicks + 1, false);
+  const Seen first = Poll(c, wait, 1000 + 81 * kMs, false);
   CHECK(first.stalled);
   CHECK(first.first_time);
 
-  const Seen again = Poll(c, wait, 1000 + kStallTicks + 500, false);
+  const Seen again = Poll(c, wait, 1000 + 82 * kMs, false);
   CHECK(again.stalled);
   CHECK_FALSE(again.first_time);
 }
@@ -54,14 +63,13 @@ TEST_CASE("gpu wait: seeing the picture finished starts the count again", "[gpuw
 
 TEST_CASE("gpu wait: a stall is counted once, and a later one is counted too", "[gpuwait]") {
   Clock c;
-  CHECK(Poll(c, 1, 1, false).stalled == false);
-  CHECK(Poll(c, 1, 2 + kStallTicks, false).first_time);
-  CHECK_FALSE(Poll(c, 1, 3 + kStallTicks, false).first_time);
-  CHECK_FALSE(Poll(c, 1, 4 + kStallTicks, true).stalled);
+  CHECK(PollSteadily(c, 1, 1, 81 * kMs).first_time);
+  CHECK_FALSE(Poll(c, 1, 1 + 82 * kMs, false).first_time);
+  CHECK_FALSE(Poll(c, 1, 1 + 83 * kMs, true).stalled);
 
-  const uint32_t later = 10 + kStallTicks;
-  CHECK_FALSE(Poll(c, 1, later, false).stalled);
-  CHECK(Poll(c, 1, later + kStallTicks + 1, false).first_time);
+  const uint32_t later = 1 + 84 * kMs;
+  CHECK_FALSE(PollUnfinished(c, 1, later, 80 * kMs, kMs));
+  CHECK(Poll(c, 1, later + 81 * kMs, false).first_time);
 }
 
 // The cause of the frozen picture when the wait slept: a wait that ended
@@ -87,18 +95,86 @@ TEST_CASE("gpu wait: a stuck wait does not mark the next one", "[gpuwait]") {
   Clock c;
   CHECK(PollUnfinished(c, 7, 7, 90 * kMs, kMs));
   const uint32_t next = 7 + 100 * kMs;
-  const Seen fresh = Poll(c, next, next, false);
-  CHECK_FALSE(fresh.stalled);
-  CHECK(Poll(c, next, next + kStallTicks + 1, false).first_time);
+  CHECK_FALSE(PollUnfinished(c, next, next, 80 * kMs, kMs));
+  CHECK(Poll(c, next, next + 81 * kMs, false).first_time);
+}
+
+// A program can be held still as a whole: the computer goes to sleep and wakes,
+// a debugger stops it, Android freezes an app that is not in front. The clock
+// runs on meanwhile. The first poll afterwards used to find "80 ms and still
+// not finished", the game was told to stop waiting for the picture, and since
+// it never takes that back the picture stayed frozen. Time during which this
+// thread was not polling says nothing about the picture.
+TEST_CASE("gpu wait: time the waiting thread itself stood still is not counted", "[gpuwait]") {
+  Clock c;
+  const uint32_t wait = 400;
+  CHECK_FALSE(PollUnfinished(c, wait, 400, 30 * kMs, kMs));
+
+  // Three seconds with no poll at all, then polling goes on.
+  const uint32_t woke = 400 + 30 * kMs + 3000 * kMs;
+  CHECK_FALSE(Poll(c, wait, woke, false).stalled);
+  CHECK_FALSE(PollUnfinished(c, wait, woke + kMs, 79 * kMs, kMs));
+
+  // A wait that then really goes on for 80 ms of polling is still caught.
+  CHECK(Poll(c, wait, woke + 82 * kMs, false).first_time);
+}
+
+TEST_CASE("gpu wait: a gap is longer than any rest and far shorter than a stall", "[gpuwait]") {
+  const uint32_t longest_rest = kLongestRestUs * kTicksPerMs / 1000u;
+  CHECK(kGapTicks > 2 * (longest_rest + kLateTicks));
+  CHECK(kGapTicks <= kStallTicks / 2);
+
+  // Polls a little closer together than a gap still add up to a stall.
+  Clock c;
+  bool stuck = false;
+  for (uint32_t at = 0; at <= 2 * kStallTicks; at += kGapTicks - 1) {
+    stuck = Poll(c, 9, 9 + at, false).stalled || stuck;
+  }
+  CHECK(stuck);
+}
+
+// Once the game is running, giving up on a wait costs the picture for good (the
+// game never takes "stop waiting" back), while waiting on costs nothing: the
+// picture returns the moment its threads do. Measured: the command processor
+// and the vblank thread held for 300 ms froze the picture permanently under the
+// 80 ms rule. So a running game waits two seconds before it gives up; start-up
+// keeps its 80 ms.
+TEST_CASE("gpu wait: a running game is far more patient than one starting up", "[gpuwait]") {
+  CHECK(StallLimit(0) == kStallTicks);
+  CHECK(StallLimit(kLiveFrames - 1) == kStallTicks);
+  CHECK(StallLimit(kLiveFrames) == kLiveStallTicks);
+  CHECK(StallLimit(500000) == kLiveStallTicks);
+  CHECK(kLiveStallTicks >= 20 * kStallTicks);
+}
+
+TEST_CASE("gpu wait: a short stall in a running game is waited out", "[gpuwait]") {
+  Clock c;
+  bool stuck = false;
+  for (uint32_t at = 0; at <= 1000 * kMs; at += kMs) {       // a whole second unfinished
+    stuck = Poll(c, 3, 3 + at, false, kLiveStallTicks).stalled || stuck;
+  }
+  CHECK_FALSE(stuck);
+
+  // The picture comes back and the count is gone.
+  CHECK_FALSE(Poll(c, 3, 3 + 1001 * kMs, true, kLiveStallTicks).stalled);
+}
+
+TEST_CASE("gpu wait: a running game still gives up on a wait stuck for two seconds",
+          "[gpuwait]") {
+  Clock c;
+  Seen last;
+  for (uint32_t at = 0; at <= kLiveStallTicks + 2 * kMs; at += kMs) {
+    last = Poll(c, 3, 3 + at, false, kLiveStallTicks);
+  }
+  CHECK(last.stalled);
 }
 
 TEST_CASE("gpu wait: the clock running past its top does not upset the count", "[gpuwait]") {
   Clock c;
   const uint32_t wait = 0xFFFFF000u;
-  CHECK_FALSE(Poll(c, wait, wait, false).stalled);
-  CHECK_FALSE(Poll(c, wait, wait + 2 * kMs, false).stalled);   // wrapped past zero
-  CHECK(wait + 2 * kMs < wait);
-  CHECK(Poll(c, wait, wait + kStallTicks + 1, false).stalled);
+  CHECK(wait + 2 * kMs < wait);                                // wraps past zero
+  CHECK_FALSE(PollUnfinished(c, wait, wait, 80 * kMs, kMs));
+  CHECK(Poll(c, wait, wait + 81 * kMs, false).stalled);
 }
 
 TEST_CASE("gpu wait: the length of a wait is reported when the next begins", "[gpuwait]") {

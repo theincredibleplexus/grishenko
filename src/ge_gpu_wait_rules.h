@@ -26,8 +26,21 @@ namespace ge::gpuwait {
 inline constexpr uint32_t kTicksPerMs = 49875u;
 
 // A wait with the picture unfinished for longer than this is stuck (~80 ms,
-// far above any real frame).
+// far above any real frame). The limit while the game is starting up.
 inline constexpr uint32_t kStallTicks = 4000000u;
+
+// The limit once the game is running: two seconds. Giving up on a wait makes
+// the game skip its waits by a bit it never clears, and the picture then stays
+// frozen for good, so giving up is only worth it when the picture is not
+// coming back. Anything shorter is waited out and costs a hitch.
+inline constexpr uint32_t kLiveStallTicks = kTicksPerMs * 2000u;
+
+// Two polls of one wait further apart than this (20 ms) mean the polling
+// thread itself stood still in between: the program was held as a whole (the
+// computer slept, a debugger stopped it, Android froze the app). That time
+// says nothing about the picture, so the count toward a stall starts again.
+// Far longer than any rest between polls, far shorter than a stall.
+inline constexpr uint32_t kGapTicks = kTicksPerMs * 20u;
 
 // A wait younger than this is left as it was, so short waits stay quick
 // (~0.3 ms).
@@ -63,9 +76,16 @@ struct Seen {
   uint32_t finished_ticks = 0;   // a new wait began: how long the one before lasted
 };
 
+// How long a wait may go unfinished before it counts as stuck, with this many
+// frames drawn so far.
+inline uint32_t StallLimit(uint32_t frames_drawn) {
+  return frames_drawn >= kLiveFrames ? kLiveStallTicks : kStallTicks;
+}
+
 // One poll of the wait stamped `wait`, at time `now`, with the picture's work
-// finished (`drawn`) or not.
-inline Seen Poll(Clock& c, uint32_t wait, uint32_t now, bool drawn) {
+// finished (`drawn`) or not. `limit` is what StallLimit gives.
+inline Seen Poll(Clock& c, uint32_t wait, uint32_t now, bool drawn,
+                 uint32_t limit = kStallTicks) {
   Seen seen;
   if (!c.known || c.wait != wait) {
     if (c.known) seen.finished_ticks = c.last - c.first;
@@ -75,6 +95,7 @@ inline Seen Poll(Clock& c, uint32_t wait, uint32_t now, bool drawn) {
     c.unfinished = false;
     c.told = false;
   }
+  const bool stood_still = static_cast<uint32_t>(now - c.last) > kGapTicks;
   c.last = now;
 
   if (drawn) {
@@ -82,13 +103,15 @@ inline Seen Poll(Clock& c, uint32_t wait, uint32_t now, bool drawn) {
     c.told = false;
     return seen;
   }
-  if (!c.unfinished) {
+  if (!c.unfinished || stood_still) {
+    // First look at an unfinished picture, or the first after this thread
+    // stood still: the count starts here.
     c.unfinished = true;
     c.since = now;
     c.told = false;
     return seen;
   }
-  if (static_cast<uint32_t>(now - c.since) > kStallTicks) {
+  if (static_cast<uint32_t>(now - c.since) > limit) {
     seen.stalled = true;
     seen.first_time = !c.told;
     c.told = true;
