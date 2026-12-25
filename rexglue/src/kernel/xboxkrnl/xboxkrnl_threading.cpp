@@ -512,6 +512,10 @@ u32 KeSetEvent_entry(ppc_ptr_t<X_KEVENT> event_ptr, u32 increment, u32 wait) {
   if (event_ptr.guest_address() == kGeAudioAskEvent) {
     // Noted before the producer can be woken by it.
     GeAudioTurns().Asked();
+  } else if (event_ptr.guest_address() == kGeAudioDoneEvent) {
+    // The producer says the frame is done. Noted before the callback hears of
+    // it, so that the callback need not stay a moment longer for the producer.
+    GeAudioTurns().Done();
   }
   return xeKeSetEvent(event_ptr, increment, wait);
 }
@@ -952,14 +956,15 @@ uint32_t xeKeWaitForSingleObject(void* object_ptr, uint32_t wait_reason, uint32_
     // second frame nobody waits for, a "done" left over that lets the next
     // callback go on at once). The producer then finds AO[300]==0 and exits.
     // So at its own loop the producer is let through once for each request,
-    // and the callback is kept in its wait until the producer is back here
-    // (GeAudioTurns; the other half is in KeSetEvent and KeWaitForMultipleObjects).
+    // and the callback is kept in its wait until the producer has said the
+    // frame is done or is back here (GeAudioTurns; the other half is in
+    // KeSetEvent and KeWaitForMultipleObjects).
     // The same thread also waits here for critical sections during a frame:
     // those waits are left as they were.
     auto* memory = REX_KERNEL_MEMORY();
     const bool at_its_loop = memory && memory->HostToGuestVirtual(object_ptr) == kGeAudioAskEvent;
     if (at_its_loop) {
-      GeAudioTurns().Waiting();
+      GeAudioTurns().Done();
     }
     // Asked once for each wake: taking a request up marks it served.
     const auto wanted = [at_its_loop] {

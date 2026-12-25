@@ -48,7 +48,7 @@ TEST_CASE("ask and serve: one ask is one piece of work, however often the server
   AskAndServe turns;
   turns.Asked();
   CHECK(turns.TakeUp());
-  turns.Waiting();
+  turns.Done();
   // The same wake-up again: late, or sent twice.
   CHECK_FALSE(turns.TakeUp());
   CHECK_FALSE(turns.TakeUp());
@@ -61,7 +61,7 @@ TEST_CASE("ask and serve: the next ask is served again", "[ask_and_serve]") {
   for (int i = 0; i < 3; ++i) {
     turns.Asked();
     CHECK(turns.TakeUp());
-    turns.Waiting();
+    turns.Done();
     CHECK(turns.Answered());
   }
 }
@@ -77,11 +77,11 @@ TEST_CASE("ask and serve: the asker stays while the server is at work", "[ask_an
     in_step = turns.Answered(std::chrono::milliseconds(5000));
     let_go = true;
   });
-  // Its own wait is over, but the server has not said it is done.
+  // Its own wait is over, but the server has not said the work is done.
   std::this_thread::sleep_for(std::chrono::milliseconds(60));
   CHECK_FALSE(let_go.load());
 
-  turns.Waiting();
+  turns.Done();
   CHECK(Soon([&] { return let_go.load(); }));
   asker.join();
   CHECK(in_step.load());
@@ -96,10 +96,10 @@ TEST_CASE("ask and serve: an asker whose server never comes back is let go in th
   CHECK_FALSE(turns.Answered(std::chrono::milliseconds(40)));
   CHECK(std::chrono::steady_clock::now() - began >= std::chrono::milliseconds(35));
   // And is not held up by it the next time.
-  turns.Waiting();
+  turns.Done();
   turns.Asked();
   CHECK(turns.TakeUp());
-  turns.Waiting();
+  turns.Done();
   CHECK(turns.Answered());
 }
 

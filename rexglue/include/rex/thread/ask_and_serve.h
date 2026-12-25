@@ -45,7 +45,7 @@ class AskAndServe {
   }
 
   /// The server woke up. True if there is an ask it has not served: it is at
-  /// work on it from now until Waiting(). False if there is nothing for it to
+  /// work on it from now until Done(). False if there is nothing for it to
   /// do, however it was woken.
   bool TakeUp() {
     std::lock_guard<std::mutex> lock(lock_);
@@ -57,8 +57,10 @@ class AskAndServe {
     return true;
   }
 
-  /// The server is back at its wait: what it was at work on is done.
-  void Waiting() {
+  /// The server has finished what it was at work on. Call it before the asker
+  /// is told so (the asker then never has to stay), and again whenever the
+  /// server is back at its wait.
+  void Done() {
     {
       std::lock_guard<std::mutex> lock(lock_);
       at_work_ = false;
