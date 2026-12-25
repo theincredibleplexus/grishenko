@@ -740,19 +740,29 @@ size_t Memory::CheckpointBytes() {
          heaps_.vE0000000.CheckpointBytes(false) + sizeof(uint32_t);
 }
 
-void Memory::SaveCheckpoint(stream::ByteStream* stream) {
+bool Memory::SaveCheckpoint(stream::ByteStream* stream) {
+  const auto room_for = [stream](size_t bytes) {
+    return stream->data_length() - stream->offset() >= bytes;
+  };
+  if (!room_for(sizeof(uint32_t))) {
+    return false;
+  }
   stream->Write(kMemoryCheckpointMagic);
-  heaps_.v00000000.SaveCheckpoint(stream, true);
-  heaps_.v40000000.SaveCheckpoint(stream, true);
-  heaps_.v80000000.SaveCheckpoint(stream, true);
-  heaps_.v90000000.SaveCheckpoint(stream, true);
   // Physical memory is kept once, through the view nothing write-protects.
   // The three views the guest reaches it by keep their page tables only.
-  heaps_.physical.SaveCheckpoint(stream, true);
-  heaps_.vA0000000.SaveCheckpoint(stream, false);
-  heaps_.vC0000000.SaveCheckpoint(stream, false);
-  heaps_.vE0000000.SaveCheckpoint(stream, false);
+  const bool heaps_fit = heaps_.v00000000.SaveCheckpoint(stream, true) &&
+                         heaps_.v40000000.SaveCheckpoint(stream, true) &&
+                         heaps_.v80000000.SaveCheckpoint(stream, true) &&
+                         heaps_.v90000000.SaveCheckpoint(stream, true) &&
+                         heaps_.physical.SaveCheckpoint(stream, true) &&
+                         heaps_.vA0000000.SaveCheckpoint(stream, false) &&
+                         heaps_.vC0000000.SaveCheckpoint(stream, false) &&
+                         heaps_.vE0000000.SaveCheckpoint(stream, false);
+  if (!heaps_fit || !room_for(sizeof(uint32_t))) {
+    return false;
+  }
   stream->Write(kMemoryCheckpointEnd);
+  return true;
 }
 
 bool Memory::RestoreCheckpoint(stream::ByteStream* stream) {
@@ -1178,8 +1188,13 @@ size_t BaseHeap::CheckpointBytes(bool contents) {
   return bytes;
 }
 
-void BaseHeap::SaveCheckpoint(stream::ByteStream* stream, bool contents) {
+bool BaseHeap::SaveCheckpoint(stream::ByteStream* stream, bool contents) {
   std::lock_guard<std::recursive_mutex> heap_lock(heap_mutex_);
+  // Measured again here, under the lock the copy is made under: the room was
+  // asked for before, and pages may have been committed since.
+  if (stream->data_length() - stream->offset() < CheckpointBytes(contents)) {
+    return false;
+  }
   HeapCheckpointHeader header = {};
   header.magic = kHeapCheckpointMagic;
   header.heap_base = heap_base_;
@@ -1189,7 +1204,7 @@ void BaseHeap::SaveCheckpoint(stream::ByteStream* stream, bool contents) {
   stream->Write(&header, sizeof(header));
   stream->Write(page_table_.data(), page_table_.size() * sizeof(PageEntry));
   if (!contents) {
-    return;
+    return true;
   }
 
   // Committed pages, in order, a run at a time. Runs the guest may not read
@@ -1213,6 +1228,7 @@ void BaseHeap::SaveCheckpoint(stream::ByteStream* stream, bool contents) {
       rex::memory::Protect(address, length, rex::memory::PageAccess::kNoAccess, nullptr);
     }
   });
+  return true;
 }
 
 bool BaseHeap::CheckCheckpoint(stream::ByteStream* stream, bool contents) {

@@ -224,7 +224,8 @@ class BaseHeap {
   // page table alone, for a heap that is another view of memory kept
   // elsewhere.
   size_t CheckpointBytes(bool contents);
-  void SaveCheckpoint(stream::ByteStream* stream, bool contents);
+  // False, with nothing written, if the stream has not the room for it.
+  bool SaveCheckpoint(stream::ByteStream* stream, bool contents);
   // Whether a checkpoint of this heap is next in the stream. Moves the stream
   // past it if so, and changes nothing else.
   bool CheckCheckpoint(stream::ByteStream* stream, bool contents);
@@ -527,10 +528,13 @@ class Memory {
   // guest (thread registers, kernel objects, the graphics and sound systems)
   // is the caller's to match.
   //
-  // CheckpointBytes is the room SaveCheckpoint needs now. RestoreCheckpoint
-  // refuses, changing nothing, what is not a checkpoint of this memory.
+  // CheckpointBytes is the room SaveCheckpoint needs now. SaveCheckpoint is
+  // false if the stream turns out not to have that room (memory committed
+  // since it was asked); it never writes past the stream's end, and what it
+  // wrote before finding out is no checkpoint. RestoreCheckpoint refuses,
+  // changing nothing, what is not a checkpoint of this memory.
   size_t CheckpointBytes();
-  void SaveCheckpoint(stream::ByteStream* stream);
+  bool SaveCheckpoint(stream::ByteStream* stream);
   bool RestoreCheckpoint(stream::ByteStream* stream);
 
   //==========================================================================

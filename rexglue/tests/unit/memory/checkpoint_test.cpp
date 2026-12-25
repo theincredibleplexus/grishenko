@@ -34,7 +34,7 @@ constexpr uint32_t kBlock = 0x20000;  // two pages of the 64 KB heap used below
 std::vector<uint8_t> Take(Memory& memory) {
   std::vector<uint8_t> kept(memory.CheckpointBytes());
   rex::stream::ByteStream stream(kept.data(), kept.size());
-  memory.SaveCheckpoint(&stream);
+  REQUIRE(memory.SaveCheckpoint(&stream));
   // What it says it needs is what it writes.
   REQUIRE(stream.offset() == kept.size());
   return kept;
@@ -211,5 +211,31 @@ TEST_CASE("checkpoint: something that is not this memory's checkpoint is refused
   std::vector<uint8_t> not_one(memory.CheckpointBytes(), 0);
   CHECK_FALSE(Load(memory, not_one));
   CHECK(AllAre(bytes, kBlock, 0xA5));
+  memory.LookupHeap(address)->Release(address);
+}
+
+TEST_CASE("checkpoint: one that has outgrown its room is refused, and nothing is written past it",
+          "[memory][checkpoint]") {
+  auto& memory = TestMemory();
+  const uint32_t address = Block(memory, 0xA5);
+
+  // The room is measured, and then more memory is committed before the copy.
+  const size_t room = memory.CheckpointBytes();
+  const uint32_t later = Block(memory, 0x5A);
+  REQUIRE(memory.CheckpointBytes() > room);
+
+  // The stream is told of `room` bytes; what lies beyond is not its own.
+  constexpr size_t kBeyond = 0x40000;
+  std::vector<uint8_t> kept(room + kBeyond, 0xEE);
+  rex::stream::ByteStream stream(kept.data(), room);
+  CHECK_FALSE(memory.SaveCheckpoint(&stream));
+  CHECK(stream.offset() <= room);
+  CHECK(AllAre(kept.data() + room, kBeyond, 0xEE));
+
+  // With the room it needs now, it is taken as before.
+  auto whole = Take(memory);
+  CHECK(whole.size() > room);
+
+  memory.LookupHeap(later)->Release(later);
   memory.LookupHeap(address)->Release(address);
 }
