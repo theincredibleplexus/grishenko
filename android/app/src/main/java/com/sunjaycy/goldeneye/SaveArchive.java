@@ -72,6 +72,23 @@ final class SaveArchive {
         }
     }
 
+    /**
+     * The export is good as far as it was read, but this device could not
+     * write what it holds (no room, or no place to write to).
+     */
+    static final class CouldNotWrite extends IOException {
+        CouldNotWrite(String why) {
+            super(why);
+        }
+    }
+
+    /** There is more saved here than an export may hold: none would take it back. */
+    static final class TooMuch extends IOException {
+        TooMuch(String why) {
+            super(why);
+        }
+    }
+
     /** How much is saved, and when it last changed. */
     static final class Summary {
         final int files;
@@ -128,12 +145,25 @@ final class SaveArchive {
 
     /**
      * Writes the saved games under userDir to out as an export, and says what
-     * went in. With nothing saved, nothing at all is written.
+     * went in. With nothing saved, nothing at all is written. Nor is anything
+     * written when there is more than an export may hold ({@link TooMuch}):
+     * bringing it back in would be refused on every device.
      */
     static Summary write(File userDir, OutputStream out, long nowMillis) throws IOException {
         List<String> paths = list(userDir);
         if (paths.isEmpty()) {
             return new Summary(0, 0, 0);
+        }
+        if (paths.size() > MOST_FILES) {
+            throw new TooMuch("more files than an export may hold");
+        }
+        long inAll = 0;
+        for (String path : paths) {
+            long length = new File(userDir, path).length();
+            inAll += length;
+            if (length > MOST_BYTES_A_FILE || inAll > MOST_BYTES) {
+                throw new TooMuch("larger than an export may hold");
+            }
         }
         int files = 0;
         long bytes = 0;
@@ -171,7 +201,9 @@ final class SaveArchive {
     /**
      * Checks the export read from in and unpacks its saved games into
      * stagingDir, which is emptied first. Nothing outside stagingDir is
-     * touched. If the file is refused, stagingDir is left empty.
+     * touched. If the file is refused, stagingDir is left empty. A file that
+     * is not an export, or cannot be read, is {@link NotOurs}; a device that
+     * cannot write what a good export holds is {@link CouldNotWrite}.
      */
     static Summary unpack(InputStream in, File stagingDir) throws IOException {
         clear(stagingDir);
@@ -183,6 +215,9 @@ final class SaveArchive {
             if (e instanceof NotOurs) {
                 throw (NotOurs) e;
             }
+            if (e instanceof CouldNotWrite) {
+                throw (CouldNotWrite) e;
+            }
             // A zip that breaks off, or is no zip: to the player the same thing.
             throw new NotOurs("the file could not be read as an export: " + e.getMessage());
         }
@@ -193,6 +228,11 @@ final class SaveArchive {
         int files = 0;
         long bytes = 0;
         long newest = 0;
+        // What is in the file and is not a saved game. It is left where it is,
+        // but the zip reader unpacks an entry in full to get past it, so it is
+        // read past here, with a limit.
+        int others = 0;
+        long otherBytes = 0;
         byte[] block = new byte[8192];
         try (ZipInputStream zip = new ZipInputStream(in)) {
             for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
@@ -200,10 +240,15 @@ final class SaveArchive {
                 if (NOTE_NAME.equals(name)) {
                     checkNote(readSmall(zip));
                     noted = true;
+                    otherBytes = passOver(zip, block, otherBytes);
                     continue;
                 }
                 if (!name.startsWith(SAVES) || entry.isDirectory()) {
-                    continue;  // not a saved game; left where it is
+                    if (++others > MOST_FILES) {
+                        throw new NotOurs("holds more than an export ever does");
+                    }
+                    otherBytes = passOver(zip, block, otherBytes);
+                    continue;
                 }
                 String path = checkedPath(name.substring(SAVES.length()));
                 if (++files > MOST_FILES) {
@@ -212,17 +257,36 @@ final class SaveArchive {
                 File target = new File(stagingDir, path);
                 File parent = target.getParentFile();
                 if (!parent.isDirectory() && !parent.mkdirs()) {
-                    throw new IOException("could not make " + parent);
+                    throw new CouldNotWrite("could not make " + parent);
                 }
                 long size = 0;
-                try (OutputStream out = new FileOutputStream(target)) {
+                OutputStream out;
+                try {
+                    out = new FileOutputStream(target);
+                } catch (IOException e) {
+                    throw new CouldNotWrite("could not make " + target + ": " + e.getMessage());
+                }
+                try {
+                    // Reading is the file's to get wrong; writing is the device's.
                     for (int n = zip.read(block); n > 0; n = zip.read(block)) {
                         size += n;
                         bytes += n;
                         if (size > MOST_BYTES_A_FILE || bytes > MOST_BYTES) {
                             throw new NotOurs("larger than saved games ever are");
                         }
-                        out.write(block, 0, n);
+                        try {
+                            out.write(block, 0, n);
+                        } catch (IOException e) {
+                            throw new CouldNotWrite("could not write " + target + ": "
+                                                    + e.getMessage());
+                        }
+                    }
+                } finally {
+                    try {
+                        out.close();
+                    } catch (IOException e) {
+                        throw new CouldNotWrite("could not finish " + target + ": "
+                                                + e.getMessage());
                     }
                 }
                 FileTime changed = entry.getLastModifiedTime();
@@ -239,6 +303,20 @@ final class SaveArchive {
             throw new NotOurs("the export holds no saved games");
         }
         return new Summary(files, bytes, newest);
+    }
+
+    /**
+     * Reads to the end of the entry the zip is at, adding to soFar what it
+     * held, and refuses the file once that is more than any export holds.
+     */
+    private static long passOver(InputStream zip, byte[] block, long soFar) throws IOException {
+        for (int n = zip.read(block); n > 0; n = zip.read(block)) {
+            soFar += n;
+            if (soFar > MOST_BYTES) {
+                throw new NotOurs("holds more than an export ever does");
+            }
+        }
+        return soFar;
     }
 
     private static String readSmall(InputStream in) throws IOException {

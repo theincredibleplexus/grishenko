@@ -277,6 +277,109 @@ public class SaveArchiveTest {
         refused(bytes.toByteArray());
     }
 
+    @Test
+    public void whatIsNotASavedGameCannotBeUsedToPadTheFile() throws Exception {
+        // A real saved game, and beside it more than any export ever holds:
+        // it squeezes down to almost nothing, and would be unpacked in full
+        // just to be thrown away.
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ZipOutputStream out = new ZipOutputStream(bytes)) {
+            out.putNextEntry(new ZipEntry(NOTE));
+            out.write(NOTE_TEXT.getBytes(StandardCharsets.UTF_8));
+            out.closeEntry();
+            out.putNextEntry(new ZipEntry("padding.bin"));
+            byte[] block = new byte[1 << 16];
+            for (long written = 0; written <= SaveArchive.MOST_BYTES; written += block.length) {
+                out.write(block);
+            }
+            out.closeEntry();
+            out.putNextEntry(new ZipEntry("saves/" + SAVE));
+            out.write('x');
+            out.closeEntry();
+        }
+        refused(bytes.toByteArray());
+
+        // Nor a great many little things that are not saved games.
+        String[] many = new String[4 + 2 * (SaveArchive.MOST_FILES + 1)];
+        many[0] = NOTE;
+        many[1] = NOTE_TEXT;
+        many[2] = "saves/" + SAVE;
+        many[3] = "data";
+        for (int i = 0; i <= SaveArchive.MOST_FILES; i++) {
+            many[4 + 2 * i] = "other/f" + i + ".txt";
+            many[5 + 2 * i] = "x";
+        }
+        refused(zipOf(many));
+    }
+
+    @Test
+    public void aDeviceThatCannotWriteIsNotCalledABadFile() throws Exception {
+        aSavedGame("one");
+        byte[] good = exported();
+        // Nothing can be made here: a file stands where the folder should go.
+        File nowhere = new File(tmp.newFile("in-the-way"), "saves-incoming");
+        try {
+            SaveArchive.unpack(new ByteArrayInputStream(good), nowhere);
+            fail("unpacked into a place that cannot be written");
+        } catch (SaveArchive.NotOurs wrong) {
+            fail("a good export was called a bad file: " + wrong.getMessage());
+        } catch (SaveArchive.CouldNotWrite expected) {
+            // the player is told the device is the trouble, not the file
+        }
+    }
+
+    // --- export: only what could be brought back in -------------------------
+
+    private static void fileOfLength(File f, long length) throws Exception {
+        f.getParentFile().mkdirs();
+        try (java.io.RandomAccessFile out = new java.io.RandomAccessFile(f, "rw")) {
+            out.setLength(length);
+        }
+    }
+
+    private void exportRefused() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try {
+            SaveArchive.write(user, out, NOW);
+            fail("an export was written that no device would take back");
+        } catch (SaveArchive.TooMuch expected) {
+            assertEquals("part of an export was written", 0, out.size());
+        }
+    }
+
+    @Test
+    public void anExportWithTooManyFilesIsNotWritten() throws Exception {
+        for (int i = 0; i <= SaveArchive.MOST_FILES; i++) {
+            write(new File(user, PLAYER + "/f" + i + ".dat"), "x");
+        }
+        exportRefused();
+    }
+
+    @Test
+    public void anExportWithAFileTooLargeIsNotWritten() throws Exception {
+        aSavedGame("one");
+        fileOfLength(new File(user, PLAYER + "/big.dat"), SaveArchive.MOST_BYTES_A_FILE + 1);
+        exportRefused();
+    }
+
+    @Test
+    public void anExportTooLargeInAllIsNotWritten() throws Exception {
+        long each = SaveArchive.MOST_BYTES_A_FILE;
+        for (int i = 0; i * each <= SaveArchive.MOST_BYTES; i++) {
+            fileOfLength(new File(user, PLAYER + "/part" + i + ".dat"), each);
+        }
+        exportRefused();
+    }
+
+    @Test
+    public void anExportAtTheLimitsIsWrittenAndComesBack() throws Exception {
+        fileOfLength(new File(user, PLAYER + "/big.dat"), SaveArchive.MOST_BYTES_A_FILE);
+        byte[] zip = exported();
+        SaveArchive.Summary s = SaveArchive.unpack(new ByteArrayInputStream(zip), staging);
+        assertEquals(1, s.files);
+        assertEquals(SaveArchive.MOST_BYTES_A_FILE, s.bytes);
+    }
+
     // --- import: putting it in place ----------------------------------------
 
     @Test

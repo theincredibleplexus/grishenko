@@ -47,6 +47,8 @@ public class SavesActivity extends Activity {
     private String detail = "";
     /** A file has been read and unpacked, and waits for a yes or a no. */
     private SaveArchive.Summary waiting;
+    /** A chosen file is being read on another thread; the sheet says so and offers nothing. */
+    private boolean reading;
     /** A controller's A button went down on this screen (see dispatchKeyEvent). */
     private boolean aButtonDown;
 
@@ -84,7 +86,11 @@ public class SavesActivity extends Activity {
     private void render() {
         SaveArchive.Summary here = SaveArchive.summary(userDir());
         DossierSheet page = new DossierSheet(this);
-        if (waiting != null) {
+        if (reading) {
+            page.header("IMPORT SAVED GAMES", null, null);
+            page.paragraph("Reading the file.");
+            page.detail(detail);
+        } else if (waiting != null) {
             page.header("IMPORT SAVED GAMES", null, null);
             page.paragraph(waiting.newestMillis > 0
                 ? "The file holds saved games last saved on " + when(waiting.newestMillis) + "."
@@ -151,7 +157,10 @@ public class SavesActivity extends Activity {
     /** Back leaves a question unanswered as "no", and otherwise goes back to the game. */
     @Override
     public void onBackPressed() {
-        if (waiting != null) {
+        if (reading) {
+            // Leaving is allowed; what the read brings is thrown away (readChosen).
+            backToGame();
+        } else if (waiting != null) {
             cancelImport();
         } else {
             backToGame();
@@ -189,6 +198,11 @@ public class SavesActivity extends Activity {
                     throw new IOException("the file in Downloads could not be opened");
                 }
                 written = SaveArchive.write(userDir(), out, now);
+            } catch (SaveArchive.TooMuch e) {
+                ShellLog.i(TAG, "not exported: " + e.getMessage());
+                resolver.delete(uri, null, null);
+                setStatus("There is more saved here than an export can hold.");
+                return;
             }
             if (written.isEmpty()) {
                 resolver.delete(uri, null, null);
@@ -257,20 +271,53 @@ public class SavesActivity extends Activity {
             return;
         }
         waiting = null;
-        try (InputStream in = getContentResolver().openInputStream(data.getData())) {
+        if (reading) {
+            return;
+        }
+        reading = true;
+        setStatus("");
+        final Uri chosen = data.getData();
+        final File staging = stagingDir();
+        new Thread(() -> readChosen(chosen, staging), "ge-saves-read").start();
+    }
+
+    /**
+     * Reads the chosen file and unpacks it for a yes or a no. Not on the main
+     * thread: a file in a network folder or on a slow card takes its time, and
+     * the screen must not stand still for it.
+     */
+    private void readChosen(Uri chosen, File staging) {
+        SaveArchive.Summary read = null;
+        String say;
+        try (InputStream in = getContentResolver().openInputStream(chosen)) {
             if (in == null) {
                 throw new IOException("the file could not be opened");
             }
-            waiting = SaveArchive.unpack(in, stagingDir());
-            ShellLog.i(TAG, "file read for import: " + waiting.files + " files");
-            setStatus("");
+            read = SaveArchive.unpack(in, staging);
+            ShellLog.i(TAG, "file read for import: " + read.files + " files");
+            say = "";
         } catch (SaveArchive.NotOurs e) {
             ShellLog.i(TAG, "file refused for import: " + e.getMessage());
-            setStatus("That file is not an export of saved games from this app.");
+            say = "That file is not an export of saved games from this app.";
+        } catch (SaveArchive.CouldNotWrite e) {
+            ShellLog.i(TAG, "no room to read the file for import: " + e.getMessage());
+            say = "This device could not make room to read that file. Nothing was changed.";
         } catch (Throwable t) {
             ShellLog.i(TAG, "file could not be read for import: " + t);
-            setStatus("That file could not be read.");
+            say = "That file could not be read.";
         }
+        final SaveArchive.Summary result = read;
+        final String status = say;
+        runOnUiThread(() -> {
+            reading = false;
+            if (isFinishing() || isDestroyed()) {
+                // The player went back to the game meanwhile.
+                SaveArchive.discard(staging);
+                return;
+            }
+            waiting = result;
+            setStatus(status);
+        });
     }
 
     private void importWaiting() {
