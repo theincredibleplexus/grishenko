@@ -283,6 +283,10 @@ constexpr Row kControlsRows[] = {
            "A quick press still gives the next weapon."),
     SubPage("controls.touch_open", "TOUCH CONTROLS", "controls.touch",
             "The buttons and sticks drawn on the screen.", kAndroid),
+    Toggle("controls.players", "A PLAYER FOR EACH CONTROLLER", "input_player_per_controller",
+           "For split screen: each controller that is used plays a player of its own, up to "
+           "four. Off, every controller plays player 1.",
+           kAndroid),
     Toggle("controls.mouselook", "MOUSE LOOK", "ge_mouselook_enable",
            "Look around with the mouse. The controller still works.", kDesktop),
     Slider("controls.mouse_sens", "MOUSE SENSITIVITY", "ge_mouse_sens", 0.05, 20, 0.05, 2,

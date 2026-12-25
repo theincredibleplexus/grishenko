@@ -540,6 +540,24 @@ TEST_CASE("layout: the game page fits on the screen without scrolling", "[layout
   }
 }
 
+// More than one controller. Off, every controller plays player 1: what a
+// player alone wants, with the handheld's own controls and a controller on the
+// sofa being one and the same player. On, each controller that is used is a
+// player of its own. A desktop's controller drivers seat each one already.
+TEST_CASE("layout: a handheld can give each controller a player of its own", "[layout]") {
+  const Row* row = RowFor(Handheld(), "input_player_per_controller");
+  REQUIRE(row != nullptr);
+  CHECK(row->kind == RowKind::kToggle);
+  // No note is drawn under a row: the name has to say what it does.
+  CHECK(std::string(row->label) == "A PLAYER FOR EACH CONTROLLER");
+  CHECK(RowFor(Desktop(), "input_player_per_controller") == nullptr);
+
+  // On the controls page itself, after the rows that were there before it.
+  const auto rows = Showing("controls", Handheld());
+  REQUIRE(!rows.empty());
+  CHECK(rows.back() == row);
+}
+
 // On Android the logs are in a folder only the app can open; on a desktop they
 // are ordinary files beside the game, to be attached like any other.
 TEST_CASE("layout: the logs can be shared where the app keeps them to itself", "[layout]") {
