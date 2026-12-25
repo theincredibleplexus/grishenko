@@ -1822,6 +1822,23 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
                 swapchain_effect, paint_context_.swapchain_render_pass);
             if (swapchain_effect_pipeline.swapchain_pipeline == VK_NULL_HANDLE) {
               guest_output_flow.effect_count = 0;
+            } else {
+              // What the test above compares against. Left unset, the pipeline
+              // counted as made for another format on every frame, and was
+              // destroyed and built again each time: a wait for the GPU and a
+              // shader compile in the driver per frame, and on Adreno memory
+              // that never came back (about 27 MB a minute, until the process
+              // could map no more and was closed after about an hour).
+              swapchain_effect_pipeline.swapchain_format =
+                  paint_context_.swapchain_render_pass_format;
+              // Once per format change. More often than that is this bug back.
+              static uint32_t built = 0;
+              if (++built <= 8 || built % 1000 == 0) {
+                REXLOG_INFO("VulkanPresenter: built the swapchain paint pipeline for effect {}, "
+                            "format {} (#{})",
+                            static_cast<int>(swapchain_effect),
+                            static_cast<int>(paint_context_.swapchain_render_pass_format), built);
+              }
             }
           }
         }
