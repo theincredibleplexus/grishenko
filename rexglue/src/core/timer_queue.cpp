@@ -11,14 +11,15 @@
 
 #include <algorithm>
 #include <forward_list>
+#include <type_traits>
 
 #include <disruptorplus/multi_threaded_claim_strategy.hpp>
 #include <disruptorplus/ring_buffer.hpp>
 #include <disruptorplus/sequence_barrier.hpp>
-#include <disruptorplus/spin_wait_strategy.hpp>
 
 #include <rex/assert.h>
 #include <rex/thread.h>
+#include <rex/thread/sleeping_wait.h>
 #include <rex/thread/timer_queue.h>
 
 namespace dp = disruptorplus;
@@ -26,6 +27,8 @@ namespace dp = disruptorplus;
 namespace rex::thread {
 
 using WaitItem = TimerQueueWaitItem;
+
+static_assert(std::is_same_v<dp::sequence_t, SleepingWait::sequence_t>);
 
 class TimerQueue {
  public:
@@ -142,9 +145,11 @@ class TimerQueue {
   // This ring buffer will be used to introduce timers queued by the public API
   static constexpr size_t kWaitCount = 512;
   dp::ring_buffer<std::shared_ptr<WaitItem>> buffer_;
-  dp::spin_wait_strategy wait_strategy_;
-  dp::multi_threaded_claim_strategy<dp::spin_wait_strategy> claim_strategy_;
-  dp::sequence_barrier<dp::spin_wait_strategy> consumed_;
+  // The dispatch thread sleeps until its next timer is due or a new one is
+  // handed in, and for as long as it takes when none is pending.
+  SleepingWait wait_strategy_;
+  dp::multi_threaded_claim_strategy<SleepingWait> claim_strategy_;
+  dp::sequence_barrier<SleepingWait> consumed_;
 
   // This is a _sorted_ (ascending due_) list of active timers managed by a
   // dedicated thread
