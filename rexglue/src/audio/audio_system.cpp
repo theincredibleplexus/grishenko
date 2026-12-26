@@ -281,6 +281,9 @@ X_STATUS AudioSystem::RegisterClient(uint32_t callback, uint32_t callback_arg, s
   if (output_held_.load(std::memory_order_acquire)) {
     driver->SetHeld(true);
   }
+  if (output_asleep_.load(std::memory_order_acquire)) {
+    driver->SetAsleep(true);
+  }
 
   // Wake the worker out of any idle sleep NOW so it services this client's
   // already-primed semaphore on the next loop iteration, rather than up to
@@ -408,6 +411,16 @@ void AudioSystem::SetOutputHeld(bool held) {
   for (auto& client : clients_) {
     if (client.in_use && client.driver) {
       client.driver->SetHeld(held);
+    }
+  }
+}
+
+void AudioSystem::SetOutputAsleep(bool asleep) {
+  std::lock_guard<std::mutex> clients_lock(clients_mutex_);
+  output_asleep_.store(asleep, std::memory_order_release);
+  for (auto& client : clients_) {
+    if (client.in_use && client.driver) {
+      client.driver->SetAsleep(asleep);
     }
   }
 }

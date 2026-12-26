@@ -244,6 +244,10 @@ bool AndroidAudioDriver::OpenStream() {
     stream_ = nullptr;
     return false;
   }
+  if (asleep_.load(std::memory_order_acquire)) {
+    // Opened again after an error while the output was asleep: it stays so.
+    AAudioStream_requestPause(stream_);
+  }
 
   return true;
 }
@@ -343,6 +347,12 @@ void AndroidAudioDriver::NoteCallback(AAudioStream* stream, int32_t num_frames,
     gap_frames_.fetch_add(gap_frames, std::memory_order_relaxed);
   }
   StoreMin(queue_min_, queue_depth);
+  if (forget_callback_gap_.load(std::memory_order_relaxed) &&
+      forget_callback_gap_.exchange(false, std::memory_order_acq_rel)) {
+    // The first callback after the output was asleep: that silence was asked
+    // for, and is not the device calling late.
+    last_cb_ns_ = 0;
+  }
   if (last_cb_ns_ != 0 && entered_ns > last_cb_ns_) {
     StoreMax(cb_gap_max_us_, static_cast<uint32_t>(
                                  std::min<int64_t>((entered_ns - last_cb_ns_) / 1000, UINT32_MAX)));
@@ -434,6 +444,45 @@ uint32_t AndroidAudioDriver::DropQueuedLocked() {
 void AndroidAudioDriver::SetHeld(bool held) {
   if (held_.exchange(held, std::memory_order_acq_rel) != held) {
     REXAPU_INFO("GEAUDIO output {}", held ? "held" : "released");
+  }
+}
+
+void AndroidAudioDriver::SetAsleep(bool asleep) {
+  std::lock_guard<std::mutex> guard(lifecycle_mutex_);
+  if (asleep_.exchange(asleep, std::memory_order_acq_rel) == asleep) {
+    return;
+  }
+  if (!stream_) {
+    // No stream (the fallback pacer, or a restart under way): OpenStream()
+    // leaves a new one paused or running to match.
+    REXAPU_INFO("GEAUDIO output {} (no stream open)", asleep ? "asleep" : "awake");
+    return;
+  }
+  if (asleep) {
+    // The data callback stops being called; what the device has buffered
+    // stays where it is. The output is held, so that is silence.
+    const aaudio_result_t result = AAudioStream_requestPause(stream_);
+    if (result == AAUDIO_OK) {
+      REXAPU_INFO("GEAUDIO output asleep");
+    } else {
+      REXAPU_WARN("GEAUDIO output would not sleep: {}", AAudio_convertResultToText(result));
+    }
+    return;
+  }
+  forget_callback_gap_.store(true, std::memory_order_release);
+  const aaudio_result_t result = AAudioStream_requestStart(stream_);
+  if (result == AAUDIO_OK) {
+    REXAPU_INFO("GEAUDIO output awake");
+    return;
+  }
+  // Some devices give the output away while it is paused. Open it again.
+  REXAPU_WARN("GEAUDIO output would not wake ({}): opening it again",
+              AAudio_convertResultToText(result));
+  CloseStream();
+  if (running_.load() && OpenStream()) {
+    REXAPU_INFO("GEAUDIO output awake (opened again)");
+  } else {
+    REXAPU_ERROR("GEAUDIO output could not be opened again; audio silent");
   }
 }
 

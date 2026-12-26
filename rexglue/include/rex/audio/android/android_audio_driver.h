@@ -49,6 +49,7 @@ class AndroidAudioDriver : public AudioDriver {
   bool Initialize();
   void SubmitFrame(uint32_t frame_ptr) override;
   void SetHeld(bool held) override;
+  void SetAsleep(bool asleep) override;
   void Shutdown();
 
  private:
@@ -122,6 +123,11 @@ class AndroidAudioDriver : public AudioDriver {
   UnderrunFader fader_;
   // A paused game (SetHeld). Read by the realtime callback.
   std::atomic<bool> held_{false};
+  // The stream is paused, or is to be once it is open (SetAsleep).
+  std::atomic<bool> asleep_{false};
+  // Set when the stream is woken: the callback then does not count the time
+  // it was asleep as the device having called late.
+  std::atomic<bool> forget_callback_gap_{false};
   // Overall volume (audio_volume). Touched only where frames are converted,
   // on the guest audio thread, and from Initialize() before any arrive.
   VolumeRamp volume_;

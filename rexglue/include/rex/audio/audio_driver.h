@@ -29,6 +29,14 @@ class AudioDriver {
   // none is played late afterwards. Called from any thread.
   virtual void SetHeld(bool held) { (void)held; }
 
+  // Lets the sound device rest (true), or takes it up again (false). For a
+  // held game that is also out of sight: a held driver still plays silence,
+  // which keeps the device and the thread that feeds it running, hundreds of
+  // times a second, for as long as the game is away. Asleep, the device is
+  // not fed at all. Only asked of a driver that is held, and undone before
+  // the hold is. Called from any thread.
+  virtual void SetAsleep(bool asleep) { (void)asleep; }
+
  protected:
   inline uint8_t* TranslatePhysical(uint32_t guest_address) const {
     return memory_->TranslatePhysical(guest_address);

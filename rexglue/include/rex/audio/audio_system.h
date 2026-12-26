@@ -64,6 +64,11 @@ class AudioSystem : public system::IAudioSystem {
   void SetOutputHeld(bool held);
   bool output_held() const { return output_held_.load(std::memory_order_acquire); }
 
+  // Lets the sound device of every client rest, or takes it up again (see
+  // AudioDriver::SetAsleep), and of any client registered meanwhile. For
+  // output that is held, with the app out of sight; undone before the hold is.
+  void SetOutputAsleep(bool asleep);
+
  protected:
   explicit AudioSystem(runtime::FunctionDispatcher* function_dispatcher);
 
@@ -111,6 +116,7 @@ class AudioSystem : public system::IAudioSystem {
 
   bool paused_ = false;
   std::atomic<bool> output_held_{false};
+  std::atomic<bool> output_asleep_{false};
   rex::thread::Fence pause_fence_;
   std::unique_ptr<rex::thread::Event> resume_event_;
   // Signalled by RegisterClient to wake the audio worker out of its idle sleep
