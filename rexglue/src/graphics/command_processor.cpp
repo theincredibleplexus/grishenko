@@ -25,6 +25,7 @@
 #include <rex/dbg.h>
 #include <rex/perf/counter.h>
 #include <rex/chrono/clock.h>
+#include <rex/graphics/command_idle.h>
 #include <rex/graphics/command_processor.h>
 #include <rex/graphics/flags.h>
 #include <rex/graphics/graphics_system.h>
@@ -314,9 +315,13 @@ void CommandProcessor::CallInThread(std::function<void()> fn) {
   if (pending_fn_count_.load() == 0 && system::XThread::IsInThread(worker_thread_.get())) {
     fn();
   } else {
-    std::lock_guard<std::mutex> lock(pending_fns_mutex_);
-    pending_fns_.push(std::move(fn));
-    pending_fn_count_.fetch_add(1);
+    {
+      std::lock_guard<std::mutex> lock(pending_fns_mutex_);
+      pending_fns_.push(std::move(fn));
+      pending_fn_count_.fetch_add(1);
+    }
+    // The worker may be in a long idle wait (see CommandIdleWait).
+    write_ptr_index_event_->Set();
   }
 }
 
@@ -383,10 +388,9 @@ void CommandProcessor::WorkerThreadMain() {
       uint32_t loop_count = 0;
       do {
         // If we spin around too much, revert to a "low-power" state.
-        if (loop_count > 500) {
-          const int wait_time_ms = 5;
-          rex::thread::Wait(write_ptr_index_event_.get(), true,
-                            std::chrono::milliseconds(wait_time_ms));
+        const auto idle_wait = CommandIdleWait(loop_count);
+        if (idle_wait.count() > 0) {
+          rex::thread::Wait(write_ptr_index_event_.get(), true, idle_wait);
         }
 
         rex::thread::MaybeYield();

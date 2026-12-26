@@ -8,6 +8,7 @@ add_executable(unit_tests
     audio/xma_checkpoint_test.cpp
     audio/worker_rest_test.cpp
     graphics/register_restore_test.cpp
+    graphics/command_idle_test.cpp
     core/cvar_test.cpp
     core/fiber_test.cpp
     core/sha256_test.cpp
