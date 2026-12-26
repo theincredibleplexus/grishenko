@@ -10,7 +10,9 @@
  */
 
 #include <algorithm>
+#include <atomic>
 #include <forward_list>
+#include <mutex>
 #include <type_traits>
 
 #include <disruptorplus/multi_threaded_claim_strategy.hpp>
@@ -50,12 +52,26 @@ class TimerQueue {
     dispatch_thread_.request_stop();
 
     // Kick dispatch thread to check stop token
-    auto wait_item = std::make_shared<WaitItem>(nullptr, nullptr, this, clock::time_point::min(),
-                                                clock::duration::zero());
-    wait_item->Disarm();
-    QueueTimer(std::move(wait_item));
+    Kick();
 
     // std::jthread auto-joins on destruction
+  }
+
+  // Stops timers from running (true) or lets them run again (false). Once
+  // Hold(true) has returned no timer callback is under way and none starts.
+  // Nothing if that is how things are already. Any thread; from a timer's own
+  // callback it takes effect when the callback returns.
+  void Hold(bool hold) {
+    std::lock_guard<std::mutex> lock(hold_mutex_);
+    if (hold_wanted_.load(std::memory_order_acquire) == hold) {
+      return;
+    }
+    hold_wanted_.store(hold, std::memory_order_release);
+    Kick();
+    if (std::this_thread::get_id() != dispatch_thread_.get_id()) {
+      // Until the dispatch thread has taken it up.
+      holding_.wait(!hold, std::memory_order_acquire);
+    }
   }
 
   void TimerThreadMain(std::stop_token stop_token) {
@@ -65,20 +81,50 @@ class TimerQueue {
       return left->due_ < right->due_;
     };
 
-    set_current_thread_name("rex::thread::TimerQueue");
+    set_current_thread_name("Timer Queue");
+
+    // Whether timers are held (see Hold), and since when.
+    bool holding = false;
+    clock::time_point held_since{};
 
     while (!stop_token.stop_requested()) {
+      const bool hold = hold_wanted_.load(std::memory_order_acquire);
+      if (hold != holding) {
+        if (hold) {
+          held_since = clock::now();
+        } else {
+          // The time held does not count: every pending timer runs that much
+          // later, so a timer that was 100 ms off is 100 ms off again and a
+          // repeating one carries on at its pace, with no burst of the runs
+          // it would have made meanwhile.
+          const auto held_for = clock::now() - held_since;
+          for (auto& wait_item : wait_queue_) {
+            wait_item->due_ = Later(wait_item->due_, held_for);
+          }
+        }
+        holding = hold;
+        holding_.store(hold, std::memory_order_release);
+        holding_.notify_all();
+      }
+
       {
         // Consume new wait items and add them to sorted wait queue
         dp::sequence_t available = claim_strategy_.wait_until_published(
             next_sequence, next_sequence - 1,
-            wait_queue_.empty() ? clock::time_point::max() : wait_queue_.front()->due_);
+            holding || wait_queue_.empty() ? clock::time_point::max() : wait_queue_.front()->due_);
 
         // Check for timeout
         if (available != next_sequence - 1) {
           std::forward_list<std::shared_ptr<WaitItem>> wait_items;
           do {
-            wait_items.push_front(std::move(buffer_[next_sequence]));
+            auto wait_item = std::move(buffer_[next_sequence]);
+            if (holding) {
+              // Handed in during the hold: taken back by the part of the hold
+              // that had passed by then, so that the move forward when the
+              // hold ends leaves it exactly the time it asked for.
+              wait_item->due_ -= clock::now() - held_since;
+            }
+            wait_items.push_front(std::move(wait_item));
           } while (next_sequence++ != available);
 
           consumed_.publish(available);
@@ -86,6 +132,10 @@ class TimerQueue {
           wait_items.sort(comp);
           wait_queue_.merge(wait_items, comp);
         }
+      }
+
+      if (holding) {
+        continue;
       }
 
       {
@@ -142,6 +192,19 @@ class TimerQueue {
   std::jthread::id dispatch_thread_id() const { return dispatch_thread_.get_id(); }
 
  private:
+  // Wakes the dispatch thread with a timer that is already cancelled.
+  void Kick() {
+    auto wait_item = std::make_shared<WaitItem>(nullptr, nullptr, this, clock::time_point::min(),
+                                                clock::duration::zero());
+    wait_item->Disarm();
+    QueueTimer(std::move(wait_item));
+  }
+
+  // `time` moved on by `by`, or the latest time there is if that is past it.
+  static clock::time_point Later(clock::time_point time, clock::duration by) {
+    return time > clock::time_point::max() - by ? clock::time_point::max() : time + by;
+  }
+
   // This ring buffer will be used to introduce timers queued by the public API
   static constexpr size_t kWaitCount = 512;
   dp::ring_buffer<std::shared_ptr<WaitItem>> buffer_;
@@ -154,6 +217,13 @@ class TimerQueue {
   // This is a _sorted_ (ascending due_) list of active timers managed by a
   // dedicated thread
   std::forward_list<std::shared_ptr<WaitItem>> wait_queue_;
+
+  // Hold(): one caller at a time; what is asked for; what the dispatch thread
+  // has taken up.
+  std::mutex hold_mutex_;
+  std::atomic<bool> hold_wanted_{false};
+  std::atomic<bool> holding_{false};
+
   std::jthread dispatch_thread_;
 };
 
@@ -203,6 +273,10 @@ std::weak_ptr<WaitItem> QueueTimerRecurring(std::function<void(void*)> callback,
                                             WaitItem::clock::duration interval) {
   return timer_queue_.QueueTimer(
       std::make_shared<WaitItem>(std::move(callback), userdata, &timer_queue_, due, interval));
+}
+
+void HoldTimerQueue(bool hold) {
+  timer_queue_.Hold(hold);
 }
 
 }  // namespace rex::thread

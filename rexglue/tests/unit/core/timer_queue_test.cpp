@@ -18,6 +18,7 @@
 #include <rex/thread/timer_queue.h>
 
 using rex::thread::HighResolutionTimer;
+using rex::thread::HoldTimerQueue;
 using rex::thread::QueueTimerOnce;
 using std::chrono::milliseconds;
 using std::chrono::steady_clock;
@@ -44,6 +45,11 @@ long long MillisSince(steady_clock::time_point from) {
 void CountOne(void* count) {
   static_cast<std::atomic<int>*>(count)->fetch_add(1);
 }
+
+// Lets the queue go again, whatever a failed check skipped.
+struct QueueLetGo {
+  ~QueueLetGo() { HoldTimerQueue(false); }
+};
 
 }  // namespace
 
@@ -123,4 +129,90 @@ TEST_CASE("Timers handed in from several threads at once all run", "[timer_queue
   REQUIRE(Soon([&] { return runs.load() == kThreads * kEach; }));
   std::this_thread::sleep_for(milliseconds(100));
   REQUIRE(runs.load() == kThreads * kEach);
+}
+
+TEST_CASE("A held queue runs no timer", "[timer_queue]") {
+  QueueLetGo let_go;
+  std::atomic<int> runs{0};
+  auto timer = HighResolutionTimer::CreateRepeating(milliseconds(5), [&] { runs.fetch_add(1); });
+  REQUIRE(Soon([&] { return runs.load() >= 3; }));
+
+  HoldTimerQueue(true);
+  const int when_held = runs.load();
+  std::this_thread::sleep_for(milliseconds(150));
+
+  REQUIRE(runs.load() == when_held);
+}
+
+TEST_CASE("Let go, a repeating timer carries on at its pace and does not catch up",
+          "[timer_queue]") {
+  QueueLetGo let_go;
+  std::atomic<int> runs{0};
+  auto timer = HighResolutionTimer::CreateRepeating(milliseconds(10), [&] { runs.fetch_add(1); });
+  REQUIRE(Soon([&] { return runs.load() >= 2; }));
+
+  HoldTimerQueue(true);
+  std::this_thread::sleep_for(milliseconds(500));
+  HoldTimerQueue(false);
+  const int from = runs.load();
+  std::this_thread::sleep_for(milliseconds(200));
+  const int ran = runs.load() - from;
+
+  // About 20 at its pace. Making up for the half second held would add 50.
+  REQUIRE(ran >= 8);
+  REQUIRE(ran <= 35);
+}
+
+TEST_CASE("A timer due while the queue is held runs later by the length of the hold",
+          "[timer_queue]") {
+  QueueLetGo let_go;
+  std::atomic<int> runs{0};
+  const auto from = steady_clock::now();
+  QueueTimerOnce(&CountOne, &runs, from + milliseconds(100));
+
+  HoldTimerQueue(true);
+  std::this_thread::sleep_for(milliseconds(300));
+  REQUIRE(runs.load() == 0);
+  HoldTimerQueue(false);
+
+  // 100 ms were asked for and none of them had passed when it was held.
+  REQUIRE(Soon([&] { return runs.load() == 1; }));
+  REQUIRE(MillisSince(from) >= 380);
+}
+
+TEST_CASE("A timer handed in while the queue is held waits its own time once let go",
+          "[timer_queue]") {
+  QueueLetGo let_go;
+  std::atomic<int> runs{0};
+
+  HoldTimerQueue(true);
+  std::this_thread::sleep_for(milliseconds(200));
+  QueueTimerOnce(&CountOne, &runs, steady_clock::now() + milliseconds(150));
+  std::this_thread::sleep_for(milliseconds(300));
+  REQUIRE(runs.load() == 0);
+  const auto let_go_at = steady_clock::now();
+  HoldTimerQueue(false);
+
+  REQUIRE(Soon([&] { return runs.load() == 1; }));
+  // The 150 ms it asked for, counted from when the queue was let go. Counted
+  // from when it was handed in, with the hold added on top, it would be 350.
+  const long long after = MillisSince(let_go_at);
+  REQUIRE(after >= 130);
+  REQUIRE(after < 300);
+}
+
+TEST_CASE("Holding or letting go of the queue twice changes nothing", "[timer_queue]") {
+  QueueLetGo let_go;
+  std::atomic<int> runs{0};
+
+  HoldTimerQueue(false);
+  HoldTimerQueue(true);
+  HoldTimerQueue(true);
+  QueueTimerOnce(&CountOne, &runs, steady_clock::now() + milliseconds(20));
+  std::this_thread::sleep_for(milliseconds(100));
+  REQUIRE(runs.load() == 0);
+  HoldTimerQueue(false);
+  HoldTimerQueue(false);
+
+  REQUIRE(Soon([&] { return runs.load() == 1; }));
 }

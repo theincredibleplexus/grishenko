@@ -75,4 +75,21 @@ std::weak_ptr<TimerQueueWaitItem> QueueTimerRecurring(std::function<void(void*)>
                                                       TimerQueueWaitItem::clock::time_point due,
                                                       TimerQueueWaitItem::clock::duration interval);
 
+// Stops every timer in the queue from running (true), or lets them run again
+// (false). Once it has returned with true no timer callback is under way and
+// none starts. The time held does not count: when the queue is let go each
+// pending timer runs later by the length of the hold, and a repeating timer
+// carries on at its pace without making up for the runs it missed.
+//
+// For a guest that is standing still with nobody to see it. Its timers have
+// nothing to do then, and a short repeating one otherwise wakes the timer
+// thread, and every thread that waits on several things at once, for as long
+// as that lasts.
+//
+// Nothing if that is how things are already. Any thread. From a timer's own
+// callback it takes effect when the callback returns, and must not be called
+// there while another thread may be calling it too: that thread would wait
+// for the callback, and the callback for that thread.
+void HoldTimerQueue(bool hold);
+
 }  // namespace rex::thread
