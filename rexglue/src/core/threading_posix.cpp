@@ -1512,7 +1512,9 @@ void Thread::Exit(int exit_code) {
 }
 
 void set_current_thread_name(const std::string_view name) {
-  pthread_setname_np(pthread_self(), std::string(name).c_str());
+  // The kernel takes 15 characters and refuses a longer name outright; the
+  // thread then keeps the name it was born with, the program's own.
+  pthread_setname_np(pthread_self(), std::string(name.substr(0, 15)).c_str());
 #if REX_PLATFORM_ANDROID
   if (!android_pthread_getname_np_ && current_thread_) {
     current_thread_->condition().SetAndroidPreApi26Name(name);
