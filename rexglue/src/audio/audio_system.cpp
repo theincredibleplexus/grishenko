@@ -13,6 +13,7 @@
 #include <rex/audio/audio_driver.h>
 #include <rex/audio/audio_system.h>
 #include <rex/audio/flags.h>
+#include <rex/audio/worker_rest.h>
 #include <rex/audio/xma/decoder.h>
 #include <rex/dbg.h>
 #include <rex/logging.h>
@@ -186,8 +187,10 @@ void AudioSystem::WorkerThreadMain() {
       // (a plain Sleep here created a ~500ms dead window in which client
       // registrations went unserviced, and the guest tore the audio object down
       // before its first callback -> intermittent boot churn / black screen).
+      // Not after a wait that simply timed out, though: see worker_rest.h.
       SCOPE_profile_cpu_i("apu", "Idle");
-      rex::thread::Wait(client_registered_event_.get(), false, std::chrono::milliseconds(500));
+      RestAfterIdleTurn(result.first, client_registered_event_.get(),
+                        std::chrono::milliseconds(500));
     }
   }
   worker_running_ = false;
@@ -417,9 +420,9 @@ void AudioSystem::Pause() {
 
   // Kind of a hack, but it works.
   shutdown_event_->Set();
-  // With nothing to pump (the output held, say) the worker spends every other
-  // half second in its idle wait, which the event above does not end. Without
-  // this a pause asked for then stood still for up to that long.
+  // A worker in its rest after a turn that pumped nothing does not hear the
+  // event above. Without this a pause asked for then stood still for up to
+  // half a second.
   client_registered_event_->Set();
   pause_fence_.Wait();
 

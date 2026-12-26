@@ -6,6 +6,7 @@ add_executable(unit_tests
     kernel/object_table_test.cpp
     audio/output_smoothing_test.cpp
     audio/xma_checkpoint_test.cpp
+    audio/worker_rest_test.cpp
     graphics/register_restore_test.cpp
     core/cvar_test.cpp
     core/fiber_test.cpp
