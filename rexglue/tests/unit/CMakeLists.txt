@@ -20,6 +20,7 @@ add_executable(unit_tests
     core/ask_and_serve_test.cpp
     core/sleeping_wait_test.cpp
     core/timer_queue_test.cpp
+    core/clock_hold_test.cpp
     codegen/config_test.cpp
     codegen/template_registry_test.cpp
     ppc/import_function_test.cpp

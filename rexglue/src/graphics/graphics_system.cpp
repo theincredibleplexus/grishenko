@@ -174,6 +174,14 @@ X_STATUS GraphicsSystem::SetupGuestGpu(runtime::FunctionDispatcher* function_dis
         uint64_t no_vsync_interval_ticks = std::max(uint64_t(1), guest_tick_frequency / 1000);
         uint64_t last_frame_time = chrono::Clock::QueryGuestTickCount();
         while (vsync_worker_running_) {
+          if (chrono::Clock::guest_ticks_held()) {
+            // A paused game. No vertical blank comes due while the count this
+            // loop paces itself by stands still, and looking once a
+            // millisecond for one was a thousand wake-ups a second for
+            // nothing. This returns the moment the count runs again.
+            chrono::Clock::WaitWhileGuestTicksHeld(std::chrono::milliseconds(100));
+            continue;
+          }
           uint64_t current_time = chrono::Clock::QueryGuestTickCount();
           // vsync on  -> lock to the guest video mode refresh rate.
           // vsync off -> honor max_fps (Hz), or run uncapped (~1kHz tick) at 0.

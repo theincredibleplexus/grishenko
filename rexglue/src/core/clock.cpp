@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
 #include <limits>
 #include <mutex>
 
@@ -51,6 +52,10 @@ uint64_t last_host_tick_count_ = Clock::QueryHostTickCount();
 std::mutex tick_mutex_;
 // The time a paused game is not shown (see Clock::HoldGuestTicks).
 TickHold guest_tick_hold_;
+// Wakes those waiting out a hold (WaitWhileGuestTicksHeld) when it ends. The
+// state is in guest_tick_hold_; the mutex is what the condition variable needs.
+std::mutex guest_tick_released_mutex_;
+std::condition_variable guest_tick_released_;
 
 void RecomputeGuestTickScalar() {
   // Create a rational number with numerator (first) and denominator (second)
@@ -168,6 +173,8 @@ void Clock::HoldGuestTicks(bool hold) {
     guest_tick_hold_.Hold([] { return UpdateGuestClock(); });
   } else {
     guest_tick_hold_.Release([] { return UpdateGuestClock(); });
+    { std::lock_guard<std::mutex> lock(guest_tick_released_mutex_); }
+    guest_tick_released_.notify_all();
   }
 }
 
@@ -177,6 +184,11 @@ void Clock::RewindGuestTicks(uint64_t guest_tick_count) {
 
 bool Clock::guest_ticks_held() {
   return guest_tick_hold_.held();
+}
+
+void Clock::WaitWhileGuestTicksHeld(std::chrono::milliseconds at_most) {
+  std::unique_lock<std::mutex> lock(guest_tick_released_mutex_);
+  guest_tick_released_.wait_for(lock, at_most, [] { return !guest_tick_hold_.held(); });
 }
 
 uint64_t Clock::QueryGuestSystemTime() {

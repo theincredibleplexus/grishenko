@@ -83,6 +83,11 @@ class Clock {
   // Never moves the count forward.
   static void RewindGuestTicks(uint64_t guest_tick_count);
   static bool guest_ticks_held();
+  // Returns when the guest tick count is not held: at once if it is not, and
+  // otherwise as soon as it is let go, or after `at_most` if that comes
+  // first. For a thread that paces itself by the count and has nothing to do
+  // while it stands still.
+  static void WaitWhileGuestTicksHeld(std::chrono::milliseconds at_most);
   // Queries the guest time, in FILETIME format, accounting for scaling.
   static uint64_t QueryGuestSystemTime();
   // Queries the milliseconds since the guest began, accounting for scaling.
