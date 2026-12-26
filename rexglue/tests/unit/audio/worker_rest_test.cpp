@@ -39,7 +39,8 @@ TEST_CASE("audio worker: a wait that timed out is not followed by a rest", "[aud
   auto registered = rex::thread::Event::CreateAutoResetEvent(false);
   REQUIRE(registered);
 
-  const auto took = Took([&] { RestAfterIdleTurn(WaitResult::kTimeout, registered.get(), milliseconds(400)); });
+  const auto took =
+      Took([&] { RestAfterIdleTurn(WaitResult::kTimeout, registered.get(), milliseconds(400)); });
 
   CHECK(took < 100);
 }
@@ -49,8 +50,8 @@ TEST_CASE("audio worker: a wait cut short by something else is followed by a res
   auto registered = rex::thread::Event::CreateAutoResetEvent(false);
   REQUIRE(registered);
 
-  const auto took =
-      Took([&] { RestAfterIdleTurn(WaitResult::kUserCallback, registered.get(), milliseconds(150)); });
+  const auto took = Took(
+      [&] { RestAfterIdleTurn(WaitResult::kUserCallback, registered.get(), milliseconds(150)); });
 
   CHECK(took >= 140);
 }
@@ -63,8 +64,8 @@ TEST_CASE("audio worker: a newly registered output ends the rest", "[audio_worke
     std::this_thread::sleep_for(milliseconds(30));
     registered->Set();
   });
-  const auto took =
-      Took([&] { RestAfterIdleTurn(WaitResult::kUserCallback, registered.get(), milliseconds(3000)); });
+  const auto took = Took(
+      [&] { RestAfterIdleTurn(WaitResult::kUserCallback, registered.get(), milliseconds(3000)); });
   output.join();
 
   CHECK(took < 1500);

@@ -8,8 +8,7 @@
 using rex::net::LinuxIoctl;
 using rex::net::LinuxSockOpt;
 
-TEST_CASE("guest sockets: the options a game sets are known by their Linux numbers",
-          "[online]") {
+TEST_CASE("guest sockets: the options a game sets are known by their Linux numbers", "[online]") {
   // SOL_SOCKET is 0xFFFF to the game and 1 on Linux.
   auto reuse = LinuxSockOpt(0xFFFF, 0x0004);
   REQUIRE(reuse);
@@ -44,8 +43,8 @@ TEST_CASE("guest sockets: an option with no Linux twin is not guessed at", "[onl
   CHECK_FALSE(LinuxSockOpt(0xFFFF, 0x0080));      // SO_LINGER: the value is laid out differently
   CHECK_FALSE(LinuxSockOpt(0xFFFF, 0xFFFFFFFB));  // SO_EXCLUSIVEADDRUSE
   CHECK_FALSE(LinuxSockOpt(0xFFFF, 0x7777));
-  CHECK_FALSE(LinuxSockOpt(0, 4));                // IP level: numbered differently, not mapped
-  CHECK_FALSE(LinuxSockOpt(1, 6));                // already Linux numbers: not what a game sends
+  CHECK_FALSE(LinuxSockOpt(0, 4));  // IP level: numbered differently, not mapped
+  CHECK_FALSE(LinuxSockOpt(1, 6));  // already Linux numbers: not what a game sends
 }
 
 TEST_CASE("guest sockets: the control codes a game sends are known by their Linux numbers",

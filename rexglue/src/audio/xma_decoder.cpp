@@ -378,9 +378,10 @@ void XmaDecoder::WriteRegister(uint32_t addr, uint32_t value) {
           static std::atomic<uint32_t> count{0};
           const uint32_t n = ++count;
           if (n == 1 || n % 1000 == 0) {
-            REXAPU_WARN("GEAUDIO: the game asked for work on decoder context {}, which it does "
-                        "not hold (#{})",
-                        base_context_id + i, n);
+            REXAPU_WARN(
+                "GEAUDIO: the game asked for work on decoder context {}, which it does "
+                "not hold (#{})",
+                base_context_id + i, n);
           }
         }
       }

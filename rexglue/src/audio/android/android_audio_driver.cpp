@@ -60,16 +60,12 @@ int64_t MonotonicNs() {
 
 void StoreMax(std::atomic<uint32_t>& target, uint32_t value) {
   uint32_t seen = target.load(std::memory_order_relaxed);
-  while (value > seen &&
-         !target.compare_exchange_weak(seen, value, std::memory_order_relaxed)) {
-  }
+  while (value > seen && !target.compare_exchange_weak(seen, value, std::memory_order_relaxed)) {}
 }
 
 void StoreMin(std::atomic<uint32_t>& target, uint32_t value) {
   uint32_t seen = target.load(std::memory_order_relaxed);
-  while (value < seen &&
-         !target.compare_exchange_weak(seen, value, std::memory_order_relaxed)) {
-  }
+  while (value < seen && !target.compare_exchange_weak(seen, value, std::memory_order_relaxed)) {}
 }
 
 const char* PerformanceModeName(aaudio_performance_mode_t mode) {
@@ -105,8 +101,8 @@ bool AndroidAudioDriver::Initialize() {
     // destroyed (see kPoolFrames in the header).
     std::lock_guard<std::mutex> guard(frames_mutex_);
     if (!pool_storage_) {
-      pool_storage_ = std::make_unique<float[]>(static_cast<size_t>(kPoolFrames) *
-                                                kMaxFrameSamples);
+      pool_storage_ =
+          std::make_unique<float[]>(static_cast<size_t>(kPoolFrames) * kMaxFrameSamples);
       queue_head_ = 0;
       queue_count_ = 0;
       front_offset_ = 0;
@@ -260,8 +256,8 @@ void AndroidAudioDriver::CloseStream() {
   }
 }
 
-int32_t AndroidAudioDriver::DataCallback(AAudioStream* stream, void* user_data,
-                                         void* audio_data, int32_t num_frames) {
+int32_t AndroidAudioDriver::DataCallback(AAudioStream* stream, void* user_data, void* audio_data,
+                                         int32_t num_frames) {
   auto* self = static_cast<AndroidAudioDriver*>(user_data);
   const int64_t entered_ns = MonotonicNs();
   float* out = static_cast<float*>(audio_data);
@@ -295,8 +291,9 @@ int32_t AndroidAudioDriver::DataCallback(AAudioStream* stream, void* user_data,
     queue_depth = self->queue_count_;
     while (filled < need && self->queue_count_ > 0) {
       float* front = self->queued_[self->queue_head_];
-      const size_t avail =
-          self->front_offset_ < self->frame_samples_ ? self->frame_samples_ - self->front_offset_ : 0;
+      const size_t avail = self->front_offset_ < self->frame_samples_
+                               ? self->frame_samples_ - self->front_offset_
+                               : 0;
       const size_t take = std::min(avail, need - filled);
       std::memcpy(out + filled, front + self->front_offset_, take * sizeof(float));
       filled += take;
@@ -337,8 +334,7 @@ int32_t AndroidAudioDriver::DataCallback(AAudioStream* stream, void* user_data,
 }
 
 void AndroidAudioDriver::NoteCallback(AAudioStream* stream, int32_t num_frames,
-                                      uint32_t queue_depth, size_t gap_frames,
-                                      int64_t entered_ns) {
+                                      uint32_t queue_depth, size_t gap_frames, int64_t entered_ns) {
   // Realtime thread: atomics and AAudio's callback-safe calls only. No
   // logging, no allocation, no locks.
   cb_count_.fetch_add(1, std::memory_order_relaxed);
@@ -616,8 +612,8 @@ void AndroidAudioDriver::SubmitFrame(uint32_t frame_ptr) {
 
   static uint32_t submit_count = 0;
   if (submit_count < 10) {
-    REXAPU_DEBUG("AndroidAudioDriver::SubmitFrame: frame_ptr={:08X} queued_count={}",
-                 frame_ptr, queue_count_ + 1);
+    REXAPU_DEBUG("AndroidAudioDriver::SubmitFrame: frame_ptr={:08X} queued_count={}", frame_ptr,
+                 queue_count_ + 1);
     submit_count++;
   }
 

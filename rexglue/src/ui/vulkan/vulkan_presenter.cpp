@@ -1834,10 +1834,11 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
               // Once per format change. More often than that is this bug back.
               static uint32_t built = 0;
               if (++built <= 8 || built % 1000 == 0) {
-                REXLOG_INFO("VulkanPresenter: built the swapchain paint pipeline for effect {}, "
-                            "format {} (#{})",
-                            static_cast<int>(swapchain_effect),
-                            static_cast<int>(paint_context_.swapchain_render_pass_format), built);
+                REXLOG_INFO(
+                    "VulkanPresenter: built the swapchain paint pipeline for effect {}, "
+                    "format {} (#{})",
+                    static_cast<int>(swapchain_effect),
+                    static_cast<int>(paint_context_.swapchain_render_pass_format), built);
               }
             }
           }

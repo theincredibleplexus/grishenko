@@ -34,8 +34,8 @@ TEST_CASE("online server: a port setting that cannot be a port means the usual o
 
 TEST_CASE("online server: a typed port that cannot be one is dropped and the host kept",
           "[online]") {
-  for (const char* typed : {"example.net:", "example.net:abc", "example.net:0",
-                            "example.net:65536", "example.net:-4"}) {
+  for (const char* typed : {"example.net:", "example.net:abc", "example.net:0", "example.net:65536",
+                            "example.net:-4"}) {
     CAPTURE(typed);
     auto a = ParseServer(typed, 2000);
     CHECK(a.host == "example.net");
@@ -44,8 +44,7 @@ TEST_CASE("online server: a typed port that cannot be one is dropped and the hos
 }
 
 // A touch keyboard likes to leave a space behind a word it completed.
-TEST_CASE("online server: spaces around what was typed are not part of the address",
-          "[online]") {
+TEST_CASE("online server: spaces around what was typed are not part of the address", "[online]") {
   auto a = ParseServer("  play.example.net ", 31000);
   CHECK(a.host == "play.example.net");
   CHECK(a.port == 31000);

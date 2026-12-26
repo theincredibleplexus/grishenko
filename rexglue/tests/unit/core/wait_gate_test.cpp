@@ -82,8 +82,7 @@ TEST_CASE("wait gate: an open gate lets a thread leave its wait", "[wait_gate]")
   CHECK(waiter.member.where() == WaitGate::Where::kRunning);
 }
 
-TEST_CASE("wait gate: a thread leaving a wait is held while the gate is closed",
-          "[wait_gate]") {
+TEST_CASE("wait gate: a thread leaving a wait is held while the gate is closed", "[wait_gate]") {
   WaitGate gate;
   Waiter waiter(gate);
   REQUIRE(Soon([&] { return waiter.member.where() == WaitGate::Where::kWaiting; }));

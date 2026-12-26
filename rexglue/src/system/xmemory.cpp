@@ -799,8 +799,8 @@ bool Memory::RestoreCheckpoint(stream::ByteStream* stream) {
     // Physical memory changed without a single write through this view.
     // Whoever watches it for writes (the GPU's copies of guest memory) is
     // told all of it changed, and stops watching until it asks again.
-    view->TriggerCallbacks(global_critical_region_.Acquire(), view->heap_base(),
-                           view->heap_size(), true, true, true);
+    view->TriggerCallbacks(global_critical_region_.Acquire(), view->heap_base(), view->heap_size(),
+                           true, true, true);
   }
   stream->Advance(sizeof(uint32_t));
   return true;

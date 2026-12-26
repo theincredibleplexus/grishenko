@@ -87,8 +87,7 @@ TEST_CASE("online link: what is sent arrives, and the answer comes back", "[onli
   CHECK(std::memcmp(back, "pong!", 5) == 0);
 }
 
-TEST_CASE("online link: nothing waiting is not an error, and does not wait for ever",
-          "[online]") {
+TEST_CASE("online link: nothing waiting is not an error, and does not wait for ever", "[online]") {
   LocalServer server;
   RelayLink link;
   REQUIRE(link.Open("127.0.0.1", server.port));

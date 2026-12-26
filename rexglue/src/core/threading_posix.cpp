@@ -92,8 +92,8 @@ bool SetCurrentThreadNice(int nice, std::string_view label) {
     return true;
   }
   const int error = errno;
-  REXSYS_WARN("GETHREAD nice {} tid={} nice={} result=errno {}", name, static_cast<int>(tid),
-              nice, error);
+  REXSYS_WARN("GETHREAD nice {} tid={} nice={} result=errno {}", name, static_cast<int>(tid), nice,
+              error);
   return false;
 }
 

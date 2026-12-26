@@ -23,7 +23,6 @@
 #include <rex/platform_android_jni.h>
 #include <rex/ui/window_android.h>
 
-
 namespace rex::input::android {
 
 namespace {
@@ -326,8 +325,8 @@ bool AndroidInputDriver::CacheDeviceJni(JNIEnv* env) {
     jclass local = env->FindClass("android/view/InputDevice");
     if (local && !env->ExceptionCheck()) {
       input_device_cls_ = static_cast<jclass>(env->NewGlobalRef(local));
-      m_get_device_ = env->GetStaticMethodID(input_device_cls_, "getDevice",
-                                             "(I)Landroid/view/InputDevice;");
+      m_get_device_ =
+          env->GetStaticMethodID(input_device_cls_, "getDevice", "(I)Landroid/view/InputDevice;");
       m_get_name_ = env->GetMethodID(input_device_cls_, "getName", "()Ljava/lang/String;");
     }
     if (env->ExceptionCheck()) {
@@ -343,8 +342,8 @@ bool AndroidInputDriver::DeviceIsThere(int32_t device_id) {
   if (!env || !CacheDeviceJni(env) || env->PushLocalFrame(4) != 0) {
     return true;  // cannot tell: leave the controller its seat
   }
-  jobject device = env->CallStaticObjectMethod(input_device_cls_, m_get_device_,
-                                               static_cast<jint>(device_id));
+  jobject device =
+      env->CallStaticObjectMethod(input_device_cls_, m_get_device_, static_cast<jint>(device_id));
   bool there = device != nullptr;
   if (env->ExceptionCheck()) {
     env->ExceptionClear();
@@ -360,8 +359,8 @@ std::string AndroidInputDriver::DeviceName(int32_t device_id) {
   if (!env || !CacheDeviceJni(env) || env->PushLocalFrame(4) != 0) {
     return name;
   }
-  jobject device = env->CallStaticObjectMethod(input_device_cls_, m_get_device_,
-                                               static_cast<jint>(device_id));
+  jobject device =
+      env->CallStaticObjectMethod(input_device_cls_, m_get_device_, static_cast<jint>(device_id));
   if (device && !env->ExceptionCheck()) {
     jstring text = static_cast<jstring>(env->CallObjectMethod(device, m_get_name_));
     if (text && !env->ExceptionCheck()) {
@@ -386,8 +385,7 @@ void AndroidInputDriver::LogSeated(uint32_t player, int32_t device_id) {
 X_RESULT AndroidInputDriver::GetCapabilities(uint32_t user_index, uint32_t flags,
                                              X_INPUT_CAPABILITIES* out_caps) {
   (void)flags;
-  if (user_index >= PadBank::kPlayers ||
-      !connected_[user_index].load(std::memory_order_acquire)) {
+  if (user_index >= PadBank::kPlayers || !connected_[user_index].load(std::memory_order_acquire)) {
     return X_ERROR_DEVICE_NOT_CONNECTED;
   }
   if (out_caps) {
@@ -508,8 +506,7 @@ void AndroidInputDriver::Vibrate(uint16_t left_motor, uint16_t right_motor) {
 }
 
 X_RESULT AndroidInputDriver::SetState(uint32_t user_index, X_INPUT_VIBRATION* vibration) {
-  if (user_index >= PadBank::kPlayers ||
-      !connected_[user_index].load(std::memory_order_acquire)) {
+  if (user_index >= PadBank::kPlayers || !connected_[user_index].load(std::memory_order_acquire)) {
     return X_ERROR_DEVICE_NOT_CONNECTED;
   }
   if (user_index != 0) {
@@ -530,8 +527,7 @@ X_RESULT AndroidInputDriver::GetKeystroke(uint32_t user_index, uint32_t flags,
                                           X_INPUT_KEYSTROKE* out_keystroke) {
   (void)flags;
   (void)out_keystroke;
-  if (user_index >= PadBank::kPlayers ||
-      !connected_[user_index].load(std::memory_order_acquire)) {
+  if (user_index >= PadBank::kPlayers || !connected_[user_index].load(std::memory_order_acquire)) {
     return X_ERROR_DEVICE_NOT_CONNECTED;
   }
   return X_ERROR_EMPTY;

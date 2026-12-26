@@ -19,11 +19,12 @@ TEST_CASE("tap latch: a touch held across a frame is released at once", "[touch_
   CHECK_FALSE(latch.FrameDrawn());
 }
 
-TEST_CASE("tap latch: a touch that comes up before any frame stays down for one", "[touch_tap_latch]") {
+TEST_CASE("tap latch: a touch that comes up before any frame stays down for one",
+          "[touch_tap_latch]") {
   TouchTapLatch latch;
   latch.Down();
-  CHECK_FALSE(latch.Up());      // no frame has drawn with it down: keep it pressed
-  CHECK(latch.FrameDrawn());    // one frame has now seen it: let go
+  CHECK_FALSE(latch.Up());    // no frame has drawn with it down: keep it pressed
+  CHECK(latch.FrameDrawn());  // one frame has now seen it: let go
   CHECK_FALSE(latch.FrameDrawn());
 }
 

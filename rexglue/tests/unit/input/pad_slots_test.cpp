@@ -116,8 +116,7 @@ TEST_CASE("pad slots: what is not a controller plays player 1 and takes no seat"
   CHECK(seats.DeviceOf(2) == 0);
 }
 
-TEST_CASE("pad slots: a controller that goes leaves its seat to the next new one",
-          "[pad_slots]") {
+TEST_CASE("pad slots: a controller that goes leaves its seat to the next new one", "[pad_slots]") {
   PadSlots seats;
   seats.SeatFor(7, true, true);
   seats.SeatFor(12, true, true);

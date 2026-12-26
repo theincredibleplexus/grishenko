@@ -831,9 +831,9 @@ TEST_CASE("load: reports whether the file was missing, read or unreadable", "[cv
   const std::string status = rex::cvar::LastLoadConfigStatus();
   const std::string prefix = "unreadable: ";
   CHECK(status.rfind(prefix, 0) == 0);
-  CHECK(status.size() > prefix.size());                 // carries the parser's reason
-  CHECK(status.find("line 1") != std::string::npos);    // and where it gave up
-  CHECK(status.find('\n') == std::string::npos);        // one log line
+  CHECK(status.size() > prefix.size());               // carries the parser's reason
+  CHECK(status.find("line 1") != std::string::npos);  // and where it gave up
+  CHECK(status.find('\n') == std::string::npos);      // one log line
   CHECK(rex::cvar::LastLoadConfigCount() == 0);
 
   // A later good load clears the error.

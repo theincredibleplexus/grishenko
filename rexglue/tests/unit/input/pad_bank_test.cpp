@@ -17,8 +17,8 @@ constexpr uint16_t kA = 0x1000;
 constexpr uint16_t kB = 0x2000;
 
 bool AtRest(const PadState& pad) {
-  return pad.buttons == 0 && pad.left_trigger == 0 && pad.right_trigger == 0 &&
-         pad.thumb_lx == 0 && pad.thumb_ly == 0 && pad.thumb_rx == 0 && pad.thumb_ry == 0;
+  return pad.buttons == 0 && pad.left_trigger == 0 && pad.right_trigger == 0 && pad.thumb_lx == 0 &&
+         pad.thumb_ly == 0 && pad.thumb_rx == 0 && pad.thumb_ry == 0;
 }
 
 }  // namespace
@@ -77,8 +77,7 @@ TEST_CASE("pad bank: with a player for each, each controller writes its own pad"
   CHECK(bank.PadFor(-1, false, true) == first);
 }
 
-TEST_CASE("pad bank: player 1 always has a controller, as far as the game is told",
-          "[pad_bank]") {
+TEST_CASE("pad bank: player 1 always has a controller, as far as the game is told", "[pad_bank]") {
   PadBank bank;
   CHECK(bank.Connected(0));
   bank.SetPerController(true);

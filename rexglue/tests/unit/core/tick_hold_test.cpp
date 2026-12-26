@@ -39,8 +39,7 @@ TEST_CASE("tick hold: a clock that was never held is the raw clock", "[tick_hold
   CHECK(Seen(hold, 12345) == 12345);
 }
 
-TEST_CASE("tick hold: the clock stands still while held and carries on from there",
-          "[tick_hold]") {
+TEST_CASE("tick hold: the clock stands still while held and carries on from there", "[tick_hold]") {
   TickHold hold;
   HoldAt(hold, 1000);
   CHECK(hold.held());
@@ -59,10 +58,10 @@ TEST_CASE("tick hold: the clock stands still while held and carries on from ther
 TEST_CASE("tick hold: several holds add up", "[tick_hold]") {
   TickHold hold;
   HoldAt(hold, 100);
-  ReleaseAt(hold, 600);    // 500 hidden
-  HoldAt(hold, 1000);      // the guest sees 500 here
+  ReleaseAt(hold, 600);  // 500 hidden
+  HoldAt(hold, 1000);    // the guest sees 500 here
   CHECK(Seen(hold, 5000) == 500);
-  ReleaseAt(hold, 3000);   // 2000 more hidden
+  ReleaseAt(hold, 3000);  // 2000 more hidden
   CHECK(hold.hidden() == 2500);
   CHECK(Seen(hold, 3000) == 500);
   CHECK(Seen(hold, 3010) == 510);
@@ -102,8 +101,7 @@ TEST_CASE("tick hold: a raw clock that misbehaves cannot run the guest clock bac
   CHECK(Seen(other, 100) == 0);
 }
 
-TEST_CASE("tick hold: readers on other threads never see the clock go back",
-          "[tick_hold]") {
+TEST_CASE("tick hold: readers on other threads never see the clock go back", "[tick_hold]") {
   TickHold hold;
   std::atomic<uint64_t> raw{1};
   std::atomic<bool> stop{false};
@@ -146,8 +144,7 @@ void RewindAt(TickHold& hold, uint64_t guest_tick, uint64_t raw) {
 }
 }  // namespace
 
-TEST_CASE("tick hold: a rewound clock reads the earlier tick and runs on from it",
-          "[tick_hold]") {
+TEST_CASE("tick hold: a rewound clock reads the earlier tick and runs on from it", "[tick_hold]") {
   TickHold hold;
   CHECK(Seen(hold, 5000) == 5000);
   RewindAt(hold, 2000, 5000);

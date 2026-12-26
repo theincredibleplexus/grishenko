@@ -313,14 +313,14 @@ TEST_CASE("volume: 100 percent leaves the samples untouched", "[smoothing]") {
 TEST_CASE("volume: a change is ramped across one block, then holds", "[smoothing]") {
   VolumeRamp v;
   std::vector<float> a(256 * 2, 1.0f);
-  v.Apply(a.data(), 256, 2, 0);                              // 100 -> 0
-  CHECK(a[0] == Catch::Approx(1.0f).margin(0.01));           // starts at the old level
-  CHECK(a[255 * 2] == Catch::Approx(0.0f).margin(0.01));     // ends at the new level
+  v.Apply(a.data(), 256, 2, 0);                           // 100 -> 0
+  CHECK(a[0] == Catch::Approx(1.0f).margin(0.01));        // starts at the old level
+  CHECK(a[255 * 2] == Catch::Approx(0.0f).margin(0.01));  // ends at the new level
   bool falls = true, even = true, same = true;
   for (size_t f = 1; f < 256; ++f) {
-    falls = falls && a[f * 2] <= a[(f - 1) * 2];                           // never rises
-    even = even && a[(f - 1) * 2] - a[f * 2] <= 1.0f / 255 + 1e-4f;        // no step above an even share
-    same = same && a[f * 2] == a[f * 2 + 1];                               // every channel, same gain
+    falls = falls && a[f * 2] <= a[(f - 1) * 2];                     // never rises
+    even = even && a[(f - 1) * 2] - a[f * 2] <= 1.0f / 255 + 1e-4f;  // no step above an even share
+    same = same && a[f * 2] == a[f * 2 + 1];                         // every channel, same gain
   }
   CHECK(falls);
   CHECK(even);

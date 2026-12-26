@@ -13,10 +13,10 @@ namespace rex::ui {
 
 // Android's own numbers, repeated as plain integers so this compiles and can
 // be tested without the NDK headers.
-inline constexpr int32_t kAndroidEventTypeKey = 1;         // AINPUT_EVENT_TYPE_KEY
-inline constexpr int32_t kAndroidKeyCodeBack = 4;          // AKEYCODE_BACK
-inline constexpr int32_t kAndroidSourceDpadBit = 0x200;    // AINPUT_SOURCE_DPAD, less its class
-inline constexpr int32_t kAndroidSourceGamepadBit = 0x400; // AINPUT_SOURCE_GAMEPAD, less its class
+inline constexpr int32_t kAndroidEventTypeKey = 1;          // AINPUT_EVENT_TYPE_KEY
+inline constexpr int32_t kAndroidKeyCodeBack = 4;           // AKEYCODE_BACK
+inline constexpr int32_t kAndroidSourceDpadBit = 0x200;     // AINPUT_SOURCE_DPAD, less its class
+inline constexpr int32_t kAndroidSourceGamepadBit = 0x400;  // AINPUT_SOURCE_GAMEPAD, less its class
 inline constexpr int32_t kAndroidSourceClassJoystick = 0x10;
 
 /**

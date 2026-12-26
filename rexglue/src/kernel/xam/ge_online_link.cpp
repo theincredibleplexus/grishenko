@@ -26,19 +26,33 @@ namespace {
 
 #if REX_PLATFORM_WIN32
 using NativeSocket = SOCKET;
-int LastError() { return WSAGetLastError(); }
-void CloseNative(NativeSocket s) { closesocket(s); }
-bool Valid(NativeSocket s) { return s != INVALID_SOCKET; }
+int LastError() {
+  return WSAGetLastError();
+}
+void CloseNative(NativeSocket s) {
+  closesocket(s);
+}
+bool Valid(NativeSocket s) {
+  return s != INVALID_SOCKET;
+}
 #else
 using NativeSocket = int;
-int LastError() { return errno; }
-void CloseNative(NativeSocket s) { close(s); }
-bool Valid(NativeSocket s) { return s >= 0; }
+int LastError() {
+  return errno;
+}
+void CloseNative(NativeSocket s) {
+  close(s);
+}
+bool Valid(NativeSocket s) {
+  return s >= 0;
+}
 #endif
 
 }  // namespace
 
-RelayLink::~RelayLink() { Close(); }
+RelayLink::~RelayLink() {
+  Close();
+}
 
 bool RelayLink::Open(const std::string& host, uint16_t port) {
   Close();
@@ -84,8 +98,8 @@ bool RelayLink::Send(const void* data, size_t len) {
   if (s == kNone) {
     return false;
   }
-  auto sent = send(static_cast<NativeSocket>(s), static_cast<const char*>(data),
-                   static_cast<int>(len), 0);
+  auto sent =
+      send(static_cast<NativeSocket>(s), static_cast<const char*>(data), static_cast<int>(len), 0);
   return sent == static_cast<decltype(sent)>(len);
 }
 

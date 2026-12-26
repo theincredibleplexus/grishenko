@@ -1074,8 +1074,10 @@ u32 KeWaitForMultipleObjects_entry(u32 count, mapped_u32 objects_ptr, u32 wait_t
       static std::atomic<uint32_t> out_of_step_count{0};
       uint32_t n = out_of_step_count.fetch_add(1, std::memory_order_relaxed) + 1;
       if (n <= 10 || n % 100 == 0) {
-        REXKRNL_WARN("GEAUDIO: the audio callback went on while its producer was still at "
-                     "work on the frame (#{})", n);
+        REXKRNL_WARN(
+            "GEAUDIO: the audio callback went on while its producer was still at "
+            "work on the frame (#{})",
+            n);
       }
     }
   }

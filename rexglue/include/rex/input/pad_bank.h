@@ -98,9 +98,7 @@ class PadBank {
   // Whether the game is told this player has a controller. Player 1 always
   // has: a game that waits for a controller before it starts must not wait
   // for a button to be pressed first.
-  bool Connected(uint32_t player) const {
-    return player == 0 || seats_.DeviceOf(player) != 0;
-  }
+  bool Connected(uint32_t player) const { return player == 0 || seats_.DeviceOf(player) != 0; }
 
  private:
   // Everything let go of, and the count moved on so that the change is seen.

@@ -54,8 +54,8 @@ uint32_t StateAt(BaseHeap* heap, uint32_t address) {
 // A committed block in the 0x40000000 heap, filled with one value.
 uint32_t Block(Memory& memory, uint8_t fill) {
   uint32_t address = 0;
-  REQUIRE(memory.LookupHeap(0x40000000)
-              ->Alloc(kBlock, 0x10000, kCommit, kReadWrite, false, &address));
+  REQUIRE(
+      memory.LookupHeap(0x40000000)->Alloc(kBlock, 0x10000, kCommit, kReadWrite, false, &address));
   std::memset(memory.TranslateVirtual<uint8_t*>(address), fill, kBlock);
   return address;
 }

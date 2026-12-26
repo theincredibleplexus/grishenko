@@ -60,8 +60,7 @@ void OnlineClient::EnsureStarted() {
     // The configured server: "host" or "host:port" (an IP or a name, e.g. a
     // playit.gg tunnel "xxxx.ply.gg:2721"). Default 127.0.0.1 and port 31000
     // for play on one machine.
-    ServerAddress server =
-        ParseServer(REXCVAR_GET(ge_online_server), REXCVAR_GET(ge_online_port));
+    ServerAddress server = ParseServer(REXCVAR_GET(ge_online_server), REXCVAR_GET(ge_online_port));
     REXLOG_INFO("[ge-online] server {}:{}", server.host, server.port);
     if (!link_.Open(server.host, server.port)) {
       REXLOG_ERROR("[ge-online] no line to the server could be opened: system error {}",
@@ -72,10 +71,10 @@ void OnlineClient::EnsureStarted() {
       REXLOG_ERROR("[ge-online] could not resolve server '{}', using loopback", server.host);
     }
     // Only has to differ between the instances one server sees.
-    session_id_ = (static_cast<uint64_t>(std::random_device{}()) << 32) ^
-                  static_cast<uint64_t>(
-                      std::chrono::steady_clock::now().time_since_epoch().count()) ^
-                  0x474531234ull;
+    session_id_ =
+        (static_cast<uint64_t>(std::random_device{}()) << 32) ^
+        static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()) ^
+        0x474531234ull;
     started_ = true;
     run_ = true;
   }

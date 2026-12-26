@@ -605,7 +605,8 @@ void LoadConfig(const std::filesystem::path& config_path) {
     // the line above reaches nobody (see LastLoadConfigStatus).
     std::string reason(err.description());
     for (char& c : reason) {
-      if (c == '\n' || c == '\r') c = ' ';
+      if (c == '\n' || c == '\r')
+        c = ' ';
     }
     set_status("unreadable: " + reason + " (line " + std::to_string(err.source().begin.line) +
                ", column " + std::to_string(err.source().begin.column) + ")");
