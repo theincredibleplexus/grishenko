@@ -37,6 +37,89 @@ constexpr bool ShouldHold(const State& s) {
          ((s.asked & kAway) != 0 && s.pause_when_away);
 }
 
+// True if the game stands still out of sight: held, with the app not in
+// front. Nobody is looking and nothing can be asked of it, so it should cost
+// as near to nothing as it can. Android counts the processor time of an app
+// in the background and, on battery, ends one that goes on using 2 per cent
+// of a core or more after a quarter of an hour; a game held the ordinary way
+// used more than that. With the menu open in front it is held the ordinary
+// way: somebody is looking at the menu and working it.
+constexpr bool RestsDeeply(const State& s) {
+  return ShouldHold(s) && (s.asked & kAway) != 0;
+}
+
+// How often the held game's main thread looks up, in milliseconds. It is
+// woken at once when what is asked of it changes; this is for the rest of
+// what it does while held, which is to read the controller for the menu and
+// to carry out what the menu asks. Out of sight there is none of either.
+constexpr int LookEveryMs(const State& s) {
+  return RestsDeeply(s) ? 250 : 8;
+}
+
+// Whether the sound device rests too, resting_for_ms after the game began to
+// rest deeply. A moment later than the rest of it: a hold begins with a short
+// fade to silence, and a device stopped in the middle of that would play the
+// end of it on the way back.
+constexpr bool SoundRests(const State& s, int resting_for_ms) {
+  return RestsDeeply(s) && resting_for_ms >= 200;
+}
+
+// Whether what was asked of the held game (a checkpoint) is taken up now.
+// Not while it rests deeply. A checkpoint stops the sound before it stops the
+// game's other threads, because the sound's worker may be in the middle of a
+// call into the game that only one of those threads can answer; resting
+// deeply they stand still already, and the sound would never stop. What was
+// asked waits until the game is back in sight.
+constexpr bool TakesUpRequests(const State& s) {
+  return !RestsDeeply(s);
+}
+
+// The held game's main thread reads the controller for the menu only once
+// nobody else has read it for a while: two threads reading at once is what
+// that avoids. True if that time starts again at this look: another thread
+// has read it, or the game rests deeply. Resting deeply the thread that
+// reads it may be standing still with the others, so the time is counted from
+// when they run again.
+constexpr bool PadQuietRestarts(const State& s, bool read_by_others) {
+  return read_by_others || RestsDeeply(s);
+}
+
+// What is put to rest on top of the hold while the game rests deeply, and
+// woken when that ends: which of it is resting now, so that each part is told
+// once for each change. Parts does the telling (ge_hold.cpp; a stand-in in a
+// test):
+//   void RestThreadsAndTimers(bool rest);  // the game's other threads and its timers
+//   void RestSound(bool rest);             // the sound device
+// What is resting is what was asked for, whatever Parts made of it: a part
+// that is not there is not asked over and over.
+template <typename Parts>
+class DeepRestOf {
+ public:
+  explicit DeepRestOf(Parts& parts) : parts_(parts) {}
+
+  // True if Set() with the same arguments would change anything.
+  bool Differs(bool deep, bool sound) const { return deep != deep_ || (deep && sound) != sound_; }
+
+  // deep: RestsDeeply. sound: SoundRests; the sound device never rests unless
+  // the rest of it does.
+  void Set(bool deep, bool sound) {
+    sound = deep && sound;
+    if (deep != deep_) {
+      deep_ = deep;
+      parts_.RestThreadsAndTimers(deep);
+    }
+    if (sound != sound_) {
+      sound_ = sound;
+      parts_.RestSound(sound);
+    }
+  }
+
+ private:
+  Parts& parts_;
+  bool deep_ = false;
+  bool sound_ = false;
+};
+
 // What the menu says about it.
 enum class Caption {
   kNone,

@@ -4,6 +4,7 @@
 
 #include "ge_hold.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -17,6 +18,8 @@
 #include <rex/logging.h>
 #include <rex/runtime.h>
 #include <rex/system/kernel_state.h>
+#include <rex/system/xthread.h>
+#include <rex/thread/timer_queue.h>
 
 REXCVAR_DEFINE_BOOL(ge_pause_menu, true, "Game",
                     "Hold the game still while the settings menu is open");
@@ -40,9 +43,6 @@ std::atomic<uint64_t> g_pad_polls{0};
 std::mutex g_wake_mutex;
 std::condition_variable g_wake;
 
-// How often the held thread looks up. Also the longest the game stays held
-// after it is let go, and how often the controller is read for the menu.
-constexpr auto kLook = std::chrono::milliseconds(8);
 // The controller is read here only once nobody else has read it for this
 // long. If another of the game's threads does the reading it keeps running
 // and nothing is needed from here; two threads reading at once is what this
@@ -101,6 +101,46 @@ void ReadPadForMenu() {
     input->GetState(0, &state);
   }
 }
+
+// What is put to rest on top of the hold while the game stands still out of
+// sight (RestsDeeply), so that it costs next to nothing there, and is woken
+// when it comes back in sight. Android counts the processor time of an app in
+// the background and, on battery, ends one that goes on using 2 per cent of a
+// core or more after a quarter of an hour. A game held the ordinary way used
+// more than that, most of it in things that woke up a hundred to a thousand
+// times a second to find nothing to do:
+//   - the game's other threads, which go on looking for work. They are kept
+//     at their waits by the gate a checkpoint closes for a tenth of a second,
+//     closed here for as long as the app is away. The held thread passes no
+//     such wait itself, and takes no checkpoint meanwhile (TakesUpRequests),
+//     so the gate is nobody else's while it is closed here.
+//   - the game's timers. One that repeats every 10 ms woke the timer thread,
+//     and with it every thread that waits on several things at once.
+//   - the sound device, which is fed silence five hundred times a second
+//     while the output is only held.
+// Used by the game's main thread only.
+struct RestParts {
+  rex::audio::AudioSystem* audio;
+
+  void RestThreadsAndTimers(bool rest) {
+    auto& gate = rex::system::XThread::wait_gate();
+    if (rest) {
+      gate.Close();
+    } else {
+      gate.Open();
+    }
+    rex::thread::HoldTimerQueue(rest);
+    REXKRNL_INFO(rest ? "GEHOLD resting out of sight: the game's other threads and timers "
+                        "wait too"
+                      : "GEHOLD back in sight: the game's other threads and timers run again");
+  }
+
+  void RestSound(bool rest) {
+    if (audio) {
+      audio->SetOutputAsleep(rest);
+    }
+  }
+};
 
 }  // namespace
 
@@ -167,16 +207,43 @@ bool AtFramePoint(bool online, const std::function<void()>& while_held) {
   uint64_t polls_seen = g_pad_polls.load(std::memory_order_relaxed);
   auto last_read_by_others = Clock::now();
   uint32_t pad_reads = 0;
+  RestParts rest_parts{audio};
+  DeepRestOf<RestParts> rest(rest_parts);
+  bool was_deep = false;
+  auto deep_since = Clock::now();
   {
     std::unique_lock<std::mutex> lock(g_wake_mutex);
-    while (ShouldHold(Now())) {
-      g_wake.wait_for(lock, kLook);
+    for (;;) {
+      // What is asked is read with the mutex held, as Wake() expects: a
+      // change after this is a wake-up the wait below cannot miss.
+      const State state = Now();
+      if (!ShouldHold(state)) {
+        break;
+      }
+      const bool deep = RestsDeeply(state);
+      if (deep && !was_deep) {
+        deep_since = Clock::now();
+      }
+      was_deep = deep;
+      // Capped: the game can stay out of sight for longer than an int holds.
+      const auto deep_for = std::min<std::chrono::milliseconds>(
+          std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - deep_since),
+          std::chrono::hours(1));
+      const bool sound = SoundRests(state, static_cast<int>(deep_for.count()));
+      if (rest.Differs(deep, sound)) {
+        // Not with the mutex held: it waits for other threads.
+        lock.unlock();
+        rest.Set(deep, sound);
+        lock.lock();
+        continue;  // what is asked may have changed meanwhile
+      }
+      g_wake.wait_for(lock, std::chrono::milliseconds(LookEveryMs(state)));
       lock.unlock();
-      if (while_held) {
+      if (while_held && TakesUpRequests(state)) {
         while_held();
       }
       const auto now = Clock::now();
-      if (g_pad_polls.load(std::memory_order_relaxed) != polls_seen) {
+      if (PadQuietRestarts(state, g_pad_polls.load(std::memory_order_relaxed) != polls_seen)) {
         last_read_by_others = now;
       } else if (now - last_read_by_others >= kPadQuiet) {
         ReadPadForMenu();
@@ -186,6 +253,7 @@ bool AtFramePoint(bool online, const std::function<void()>& while_held) {
       lock.lock();
     }
   }
+  rest.Set(false, false);
 
   g_held.store(false, std::memory_order_release);
   if (audio) {

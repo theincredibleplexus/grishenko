@@ -1,5 +1,8 @@
 // When the game stands still, and what the menu says about it.
 
+#include <string>
+#include <vector>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include "ge_hold_rules.h"
@@ -16,6 +19,14 @@ State Asked(uint32_t reasons) {
   s.asked = reasons;
   return s;
 }
+
+// Stands in for the game's other threads, its timers and the sound device,
+// and writes down what it is told.
+struct ToldParts {
+  std::vector<std::string> told;
+  void RestThreadsAndTimers(bool rest) { told.push_back(rest ? "others rest" : "others run"); }
+  void RestSound(bool rest) { told.push_back(rest ? "sound rests" : "sound runs"); }
+};
 
 }  // namespace
 
@@ -97,8 +108,109 @@ TEST_CASE("hold: leaving the app brings the menu up when both pauses are on", "[
   CHECK_FALSE(MenuOnLeaving(s));
 }
 
-TEST_CASE("hold: a button that closed the menu is kept from the game until let go",
+TEST_CASE("hold: a game held while the app is away rests deeply", "[hold]") {
+  CHECK(RestsDeeply(Asked(kAway)));
+  CHECK(RestsDeeply(Asked(kMenu | kAway)));
+  // With the menu open in front somebody is looking at it and using it.
+  CHECK_FALSE(RestsDeeply(Asked(kMenu)));
+  CHECK_FALSE(RestsDeeply(State{}));
+
+  // Away with that pause switched off: the game runs on, and so do its threads.
+  State s = Asked(kAway);
+  s.pause_when_away = false;
+  CHECK_FALSE(RestsDeeply(s));
+  // Held by the open menu and out of sight: it rests all the same.
+  s = Asked(kMenu | kAway);
+  s.pause_when_away = false;
+  CHECK(RestsDeeply(s));
+
+  s = Asked(kMenu | kAway);
+  s.online = true;
+  CHECK_FALSE(RestsDeeply(s));
+  s = Asked(kMenu | kAway);
+  s.leaving = true;
+  CHECK_FALSE(RestsDeeply(s));
+}
+
+TEST_CASE("hold: the held game looks up often with the menu in front, seldom while away",
           "[hold]") {
+  CHECK(LookEveryMs(Asked(kMenu)) == 8);
+  CHECK(LookEveryMs(Asked(kAway)) == 250);
+  CHECK(LookEveryMs(Asked(kMenu | kAway)) == 250);
+}
+
+TEST_CASE("hold: what was asked of a held game waits while it rests deeply", "[hold]") {
+  // With the menu in front a checkpoint asked for is taken while held.
+  CHECK(TakesUpRequests(Asked(kMenu)));
+  // Out of sight the game's other threads stand still, and a checkpoint needs
+  // them: the sound has to be stopped first, and they are who answers it.
+  CHECK_FALSE(TakesUpRequests(Asked(kAway)));
+  CHECK_FALSE(TakesUpRequests(Asked(kMenu | kAway)));
+}
+
+TEST_CASE("hold: the controller's quiet time starts again while the game rests deeply", "[hold]") {
+  CHECK(PadQuietRestarts(Asked(kMenu), /*read_by_others=*/true));
+  CHECK_FALSE(PadQuietRestarts(Asked(kMenu), /*read_by_others=*/false));
+  // The thread that reads it may be standing still with the others. Counted
+  // from when they run again, it gets its time before the menu reads instead.
+  CHECK(PadQuietRestarts(Asked(kAway), /*read_by_others=*/false));
+  CHECK(PadQuietRestarts(Asked(kMenu | kAway), /*read_by_others=*/false));
+}
+
+TEST_CASE("hold: a deep rest tells each part once for each change", "[hold]") {
+  ToldParts parts;
+  DeepRestOf<ToldParts> rest(parts);
+  CHECK_FALSE(rest.Differs(false, false));
+
+  CHECK(rest.Differs(true, false));
+  rest.Set(true, false);
+  CHECK(parts.told == std::vector<std::string>{"others rest"});
+  CHECK_FALSE(rest.Differs(true, false));
+
+  CHECK(rest.Differs(true, true));
+  rest.Set(true, true);
+  CHECK(parts.told == std::vector<std::string>{"others rest", "sound rests"});
+  // Whatever the parts made of it (there may be no sound device at all), it
+  // is not asked again: the held thread would do nothing else.
+  CHECK_FALSE(rest.Differs(true, true));
+  rest.Set(true, true);
+  CHECK(parts.told.size() == 2);
+}
+
+TEST_CASE("hold: the end of a deep rest wakes the sound with the rest", "[hold]") {
+  ToldParts parts;
+  DeepRestOf<ToldParts> rest(parts);
+  rest.Set(true, true);
+  parts.told.clear();
+
+  CHECK(rest.Differs(false, false));
+  rest.Set(false, false);
+
+  CHECK(parts.told == std::vector<std::string>{"others run", "sound runs"});
+  CHECK_FALSE(rest.Differs(false, false));
+}
+
+TEST_CASE("hold: the sound never rests unless the game does", "[hold]") {
+  ToldParts parts;
+  DeepRestOf<ToldParts> rest(parts);
+
+  CHECK_FALSE(rest.Differs(false, true));
+  rest.Set(false, true);
+
+  CHECK(parts.told.empty());
+}
+
+TEST_CASE("hold: the sound device rests a moment after the game does", "[hold]") {
+  CHECK_FALSE(SoundRests(Asked(kAway), 0));
+  CHECK_FALSE(SoundRests(Asked(kAway), 199));
+  CHECK(SoundRests(Asked(kAway), 200));
+  CHECK(SoundRests(Asked(kMenu | kAway), 60000));
+  // Held in front of the player it never does: it has to answer at once.
+  CHECK_FALSE(SoundRests(Asked(kMenu), 60000));
+  CHECK_FALSE(SoundRests(State{}, 60000));
+}
+
+TEST_CASE("hold: a button that closed the menu is kept from the game until let go", "[hold]") {
   HeldOver over;
   // Nothing started: everything passes.
   CHECK(over.Filter(kPadA | kPadB) == (kPadA | kPadB));

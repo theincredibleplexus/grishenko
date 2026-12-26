@@ -14,7 +14,11 @@
 //     and stops with it.
 //   - sound output is held (AudioSystem::SetOutputHeld): silence, with what
 //     was queued kept to play first afterwards.
-// Nothing else is stopped. The game's other threads find nothing to do.
+// With the menu open in front nothing else is stopped: the game's other
+// threads find nothing to do. Out of sight (the app not in front) they are
+// kept at their waits as well, and this thread looks up only four times a
+// second, so that a paused game left in the background costs next to nothing
+// (RestsDeeply in ge_hold_rules.h has the reason).
 //
 // Not used: the engine's debug freeze (F1), which suspends every guest thread
 // wherever it happens to be, possibly holding a lock, and hides no time.
