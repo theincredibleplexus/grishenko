@@ -187,7 +187,10 @@ with `git submodule update --init --recursive`.
 - **CMake 3.25+**, **Ninja**, **Python 3** and a **Clang** that knows C++23
   (this fork is built with Clang 20).
 - **Windows**: LLVM's `clang` / `clang++`, run from a Visual Studio *x64 Native
-  Tools* prompt so the MSVC headers and libraries are found.
+  Tools* prompt so the MSVC headers and libraries are found. Clang must be new
+  enough for your Visual Studio's C++ library: MSVC 14.52 refuses any Clang
+  older than 22 (`error STL1000`). This fork is built with Clang 20.1.8 against
+  MSVC 14.50.
 - **Linux**: Clang 18 or later with **libc++**.
 - **Android**: the Android SDK with **NDK 27.1.12297006**, and **JDK 17**. Tell
   Gradle where the SDK is, either with the `ANDROID_HOME` environment variable

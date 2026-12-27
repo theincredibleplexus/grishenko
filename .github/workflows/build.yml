@@ -76,7 +76,11 @@ jobs:
 
   windows-amd64:
     name: Windows AMD64 (compile-verify)
-    runs-on: windows-latest
+    # Not windows-latest: that image pairs LLVM 20 with a Visual Studio C++
+    # library (MSVC 14.52) that refuses any Clang older than 22. windows-2022
+    # has LLVM 20 with MSVC 14.44, which work together, and Clang 20 is the
+    # compiler this project is built with.
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v5
 
