@@ -10,11 +10,12 @@ checkpoints, gyro aiming and a long list of fixes, developed and tested on an
 AYN Odin 3 Portal.
 
 > [!IMPORTANT]
-> **This repository contains no game code and no game files**, and there is
-> nothing here to download and play. You build it yourself, from your own copy
-> of GoldenEye 007 (Xbox 360 / XBLA). See
-> [Game files](#game-files-what-to-supply-and-where) and
-> [Building from source](#building-from-source).
+> **The source here contains no game code and no game files**, and nothing here
+> can be played on its own. You always supply your own copy of GoldenEye 007
+> (Xbox 360 / XBLA): see [Game files](#game-files-what-to-supply-and-where).
+> Then either install the ready-built Android APK from the
+> [Releases](https://github.com/theincredibleplexus/grishenko/releases) page, or build
+> it yourself: see [Building from source](#building-from-source).
 
 ## What Grishenko adds
 
@@ -50,7 +51,10 @@ On top of what the upstream project already does
 
 ## Status
 
-- **Version 1.0**, the first release.
+- **Version 1.0**, the first release. A ready-built Android APK is attached to
+  it on the [Releases](https://github.com/theincredibleplexus/grishenko/releases)
+  page; what that APK carries is listed under
+  [Artwork and font](#artwork-and-font).
 - **Android**: developed and tested on one device, the AYN Odin 3 Portal
   (Android 15, Adreno 830). It is written to work on other Android devices, but
   none has been tried. Upstream's requirement still applies: an arm64 device
@@ -271,8 +275,10 @@ together.
 
 ### Your own artwork (optional)
 
-Grishenko ships no artwork. Without any, the app gets a plain icon and the
-menus use the typewriter font that comes with the source. To use your own, put
+The source does not carry the logo or the display font that the release APK
+uses (see [Artwork and font](#artwork-and-font)). Without any, the Android app
+gets a plain icon and the menus use the typewriter font that comes with the
+source. To use your own, put
 any of these files in a folder named `branding` beside the repository (or name
 another folder with `-PbrandingDir=` for Gradle and `-DGE_BRANDING_DIR=` for
 CMake):
@@ -376,13 +382,39 @@ Grishenko stands on other people's work:
 - The community data and code bug fixes are from the **BeanTools / GoldenEye
   Community Edition** patch set.
 
+### Artwork and font
+
+These files are other people's work. They are used here with credit and are not
+covered by this project's licence:
+
+- **The GoldenEye 007 box art**, in the copy that came with the upstream
+  project as its program icon ([`Icon.ico`](Icon.ico)). It is the Windows
+  program icon and the launcher icon of the release APK.
+- **The [GoldenEye 007 logo](https://www.deviantart.com/jadusable64/art/GoldenEye-007-logo-887838174)**,
+  in the copy published by Jadusable64 on DeviantArt. It is shown in the menus
+  and on the setup screens of the release APK. It is not in the source.
+- **[007 GoldenEye](https://www.dafont.com/007-goldeneye.font)**, a font by
+  Jens R. Ziehn (Filmhimmel), offered on DaFont as free for personal use. It is
+  the display font of the menus and setup screens in the release APK. It is
+  not in the source.
+
+The box art and the logo are the game's own artwork and belong to its rights
+holders. A build from source uses the logo and the font only if you supply
+them: see [Your own artwork](#your-own-artwork-optional).
+
 ## Legal
 
 GoldenEye 007 and everything related to it belong to their respective rights
-holders. This project ships **none** of it: no ROM, no XEX, no textures, no
-audio, no artwork and no recompiled game code. It only automates turning a copy
-*you already have* into a build you can run. Do not ask for game files here,
-and do not share them.
+holders. The source in this repository holds no ROM, no XEX, no textures, no
+audio and no recompiled game code; the one piece of the game's artwork in it is
+the program icon listed under [Artwork and font](#artwork-and-font). It only
+automates turning a copy *you already have* into a build you can run.
+
+The release APK is such a build, made ahead of time. It holds the program
+recompiled from the game's executable and the artwork and font listed under
+[Artwork and font](#artwork-and-font), and none of the game's data, so it does
+nothing without your own game files. Do not ask for game files here, and do not
+share them.
 
 ## License
 
