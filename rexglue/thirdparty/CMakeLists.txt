@@ -114,6 +114,22 @@ target_compile_options(aes128 PRIVATE -w)
 # libmspack - LZX decompression (only lzxd.c needed for XEX decompression)
 # Uses cabextract version which has all needed headers in one place
 set(MSPACK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libmspack/cabextract/mspack")
+# libmspack keeps these sources as symbolic links. Git for Windows checks a link
+# out as a small text file holding the link's target unless it is allowed to
+# create links, and the compiler then fails on the first line of that file.
+if(EXISTS "${MSPACK_DIR}/lzxd.c")
+    file(SIZE "${MSPACK_DIR}/lzxd.c" MSPACK_LZXD_SIZE)
+    if(MSPACK_LZXD_SIZE LESS 1024)
+        get_filename_component(MSPACK_LINK_HELPER
+            "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/materialize-symlinks.py" ABSOLUTE)
+        message(FATAL_ERROR
+            "${MSPACK_DIR}/lzxd.c is the placeholder of a symbolic link, not the source file.\n"
+            "Replace the placeholders with copies of what they point at:\n"
+            "  python \"${MSPACK_LINK_HELPER}\" \"${CMAKE_CURRENT_SOURCE_DIR}/libmspack\"\n"
+            "or turn on Windows Developer Mode, set git's core.symlinks to true and "
+            "fetch the submodule again.")
+    endif()
+endif()
 add_library(mspack STATIC
     ${MSPACK_DIR}/lzxd.c
 )

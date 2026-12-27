@@ -163,7 +163,7 @@ repository. The Linux commands are upstream's and have not been tried here.
 ### 1. Get the source
 
 ```sh
-git clone --recurse-submodules https://github.com/theincredibleplexus/grishenko.git
+git clone --recurse-submodules --shallow-submodules https://github.com/theincredibleplexus/grishenko.git
 cd grishenko
 ```
 
@@ -172,11 +172,15 @@ The engine's third-party libraries are git submodules under
 with `git submodule update --init --recursive`.
 
 > [!NOTE]
-> **Windows and symbolic links.** One of those libraries (libmspack) uses
-> symbolic links. Git for Windows only creates them when Windows Developer Mode
-> is on and `git config --global core.symlinks true` was set **before** cloning.
-> Without that, the links are checked out as small text files and the build
-> stops with an error in `rexglue/thirdparty/libmspack/cabextract/mspack/`.
+> **Windows and symbolic links.** One of those libraries (libmspack) keeps some
+> of its sources as symbolic links. Git for Windows checks those out as small
+> text files unless Windows Developer Mode is on and git's `core.symlinks` is
+> `true`. If yours are placeholders (the build stops and says so), replace them
+> with copies of what they point at:
+>
+> ```
+> python rexglue/scripts/materialize-symlinks.py rexglue/thirdparty/libmspack
+> ```
 
 ### 2. What you need
 
