@@ -47,8 +47,8 @@ android {
         minSdk 29          // Vulkan-capable baseline (matches ANDROID_PLATFORM)
         targetSdk 34
         // Grishenko. Read by cmake/ge_buildinfo.cmake too (log header).
-        versionCode 104
-        versionName '1.0-test5'
+        versionCode 105
+        versionName '1.0'
 
         ndk {
             abiFilters 'arm64-v8a'   // 64-bit only: the guest needs a 4 GiB address space

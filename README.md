@@ -50,7 +50,7 @@ On top of what the upstream project already does
 
 ## Status
 
-- **Version 1.0-test5**, a test build.
+- **Version 1.0**, the first release.
 - **Android**: developed and tested on one device, the AYN Odin 3 Portal
   (Android 15, Adreno 830). It is written to work on other Android devices, but
   none has been tried. Upstream's requirement still applies: an arm64 device
