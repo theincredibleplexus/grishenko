@@ -278,16 +278,20 @@ together.
 The source does not carry the logo or the display font that the release APK
 uses (see [Artwork and font](#artwork-and-font)). Without any, the Android app
 gets a plain icon and the menus use the typewriter font that comes with the
-source. To use your own, put
-any of these files in a folder named `branding` beside the repository (or name
-another folder with `-PbrandingDir=` for Gradle and `-DGE_BRANDING_DIR=` for
-CMake):
+source. To use your own, put any of these files in a folder named `branding`
+beside the repository (or name another folder with `-PbrandingDir=` for Gradle
+and `-DGE_BRANDING_DIR=` for CMake):
 
 | File | Used for |
 | --- | --- |
 | `icon-boxart-256.png` | the launcher icon (Android) |
 | `007 GoldenEye.ttf` | the display font of the menus and setup screens |
 | `logo-goldeneye-007.png` | the logo in the menus and on the setup screens |
+
+The three files the release APK was built with are attached to the
+[release](https://github.com/theincredibleplexus/grishenko/releases) as
+`Grishenko-1.0-branding.zip`, with their credits. Unzip it beside the
+repository folder and the builds pick them up.
 
 ### Tests
 
@@ -400,7 +404,8 @@ covered by this project's licence:
 
 The box art and the logo are the game's own artwork and belong to its rights
 holders. A build from source uses the logo and the font only if you supply
-them: see [Your own artwork](#your-own-artwork-optional).
+them. The three files are attached to the release for that: see
+[Your own artwork](#your-own-artwork-optional).
 
 ## Legal
 
