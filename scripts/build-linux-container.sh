@@ -9,7 +9,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SDK_DIR="/home/keith/Projects/GoldenEye-Recomp-rexglue"
+SDK_DIR="$ROOT/rexglue"   # the SDK is part of this repository; --sdk DIR builds against another copy
 IMAGE="goldeneye-linux-release:noble"
 DOCKERFILE="$ROOT/docker/linux-release.Dockerfile"
 BUILD_SUBDIR="out/build/linux-amd64-container"

@@ -5,8 +5,9 @@ name: build
 # The final `ge` binary CANNOT be built in public CI: it requires generated PPC
 # code that `rexglue codegen` produces from YOUR legally-owned GoldenEye 007 XEX
 # (see README). What CI *can* do — and does here — is verify that the hand-written
-# game sources still compile against the ReXGlue SDK headers on every target
-# platform (Linux, Windows, Android), catching cross-platform breakage early.
+# game sources still compile against the ReXGlue SDK headers (rexglue/ in this
+# repository) on every target platform (Linux, Windows, Android), catching
+# cross-platform breakage early.
 #
 # ge_hooks.cpp and main.cpp are intentionally excluded: they include the
 # generated ge_init.h (PPCContext + recompiled function decls) which only exists
@@ -24,8 +25,6 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # SDK provides the rex/* headers the game compiles against.
-  SDK_REPO: jeffory/GoldenEye-Recomp-rexglue
   # Game translation units that depend only on SDK headers (no generated code).
   # ge_dualscreen.cpp / ge_weaponmenu.cpp are the dual-screen weapon-menu glue;
   # both compile against SDK headers alone. (The Android JNI binding
@@ -38,35 +37,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-        with:
-          path: game
 
-      - name: Check out ReXGlue SDK (headers)
-        uses: actions/checkout@v5
-        with:
-          repository: ${{ env.SDK_REPO }}
-          path: sdk
-
+      # Only the header-only libraries the game sources include; the rest of
+      # the SDK's submodules are not needed for a syntax check.
       - name: Init SDK header submodules
         run: |
-          git -C sdk submodule update --init --depth 1 \
-            thirdparty/imgui thirdparty/fmt thirdparty/spdlog thirdparty/tomlplusplus
+          git submodule update --init --depth 1 \
+            rexglue/thirdparty/imgui rexglue/thirdparty/fmt \
+            rexglue/thirdparty/spdlog rexglue/thirdparty/tomlplusplus
 
       - name: Install Clang
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang
 
       - name: Compile-verify game sources
-        working-directory: game
         run: |
           for f in $VERIFY_SOURCES; do
             echo "::group::syntax-check $f"
             clang++ -std=c++23 -fsyntax-only -fno-char8_t \
               -I src \
-              -I ../sdk/include \
-              -I ../sdk/thirdparty/imgui \
-              -I ../sdk/thirdparty/fmt/include \
-              -I ../sdk/thirdparty/spdlog/include \
-              -I ../sdk/thirdparty/tomlplusplus/include \
+              -I rexglue/include \
+              -I rexglue/thirdparty/imgui \
+              -I rexglue/thirdparty/fmt/include \
+              -I rexglue/thirdparty/spdlog/include \
+              -I rexglue/thirdparty/tomlplusplus/include \
               "$f"
             echo "::endgroup::"
           done
@@ -86,19 +79,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
-        with:
-          path: game
-
-      - name: Check out ReXGlue SDK (headers)
-        uses: actions/checkout@v5
-        with:
-          repository: ${{ env.SDK_REPO }}
-          path: sdk
 
       - name: Init SDK header submodules
         run: >
-          git -C sdk submodule update --init --depth 1
-          thirdparty/imgui thirdparty/fmt thirdparty/spdlog thirdparty/tomlplusplus
+          git submodule update --init --depth 1
+          rexglue/thirdparty/imgui rexglue/thirdparty/fmt
+          rexglue/thirdparty/spdlog rexglue/thirdparty/tomlplusplus
 
       - name: Set up MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
@@ -113,17 +99,16 @@ jobs:
 
       - name: Compile-verify game sources
         shell: pwsh
-        working-directory: game
         run: |
           foreach ($f in "src/ge_menu.cpp","src/ge_postfx.cpp","src/ge_username.cpp","src/ge_dualscreen.cpp","src/ge_weaponmenu.cpp") {
             Write-Host "syntax-check $f"
             clang++ -std=c++23 -fsyntax-only -fno-char8_t `
               -I src `
-              -I ../sdk/include `
-              -I ../sdk/thirdparty/imgui `
-              -I ../sdk/thirdparty/fmt/include `
-              -I ../sdk/thirdparty/spdlog/include `
-              -I ../sdk/thirdparty/tomlplusplus/include `
+              -I rexglue/include `
+              -I rexglue/thirdparty/imgui `
+              -I rexglue/thirdparty/fmt/include `
+              -I rexglue/thirdparty/spdlog/include `
+              -I rexglue/thirdparty/tomlplusplus/include `
               $f
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
@@ -133,19 +118,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-        with:
-          path: game
-
-      - name: Check out ReXGlue SDK (headers)
-        uses: actions/checkout@v5
-        with:
-          repository: ${{ env.SDK_REPO }}
-          path: sdk
 
       - name: Init SDK header submodules
         run: |
-          git -C sdk submodule update --init --depth 1 \
-            thirdparty/imgui thirdparty/fmt thirdparty/spdlog thirdparty/tomlplusplus
+          git submodule update --init --depth 1 \
+            rexglue/thirdparty/imgui rexglue/thirdparty/fmt \
+            rexglue/thirdparty/spdlog rexglue/thirdparty/tomlplusplus
 
       - name: Set up Android NDK
         id: ndk
@@ -155,7 +133,6 @@ jobs:
           local-cache: false
 
       - name: Compile-verify game sources (NDK clang, arm64-v8a)
-        working-directory: game
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: |
@@ -167,11 +144,11 @@ jobs:
             echo "::group::syntax-check $f"
             "$CXX" -std=c++23 -fsyntax-only -fno-char8_t \
               -I src \
-              -I ../sdk/include \
-              -I ../sdk/thirdparty/imgui \
-              -I ../sdk/thirdparty/fmt/include \
-              -I ../sdk/thirdparty/spdlog/include \
-              -I ../sdk/thirdparty/tomlplusplus/include \
+              -I rexglue/include \
+              -I rexglue/thirdparty/imgui \
+              -I rexglue/thirdparty/fmt/include \
+              -I rexglue/thirdparty/spdlog/include \
+              -I rexglue/thirdparty/tomlplusplus/include \
               "$f"
             echo "::endgroup::"
           done

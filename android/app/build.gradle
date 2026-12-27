@@ -59,7 +59,7 @@ android {
                 // RelWithDebInfo for ALL variants (incl. debug): the recomp is
                 // unplayable at Debug/-O0, and every on-device timing behavior
                 // (freeze fix, watchdog, boot heartbeat) was verified at RWDI.
-                arguments "-DREXSDK_DIR=${file(rootProject.findProperty('rexSdkDir') ?: '../../GoldenEye-Recomp-rexglue').absolutePath}",
+                arguments "-DREXSDK_DIR=${file(rootProject.findProperty('rexSdkDir') ?: '../../rexglue').absolutePath}",
                           '-DCMAKE_BUILD_TYPE=RelWithDebInfo',
                           // The game's own menu takes its font and logo from the same folder.
                           "-DGE_BRANDING_DIR=${brandingDir.absolutePath.replace('\\', '/')}"

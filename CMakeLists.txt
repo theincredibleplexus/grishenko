@@ -13,6 +13,20 @@ project(ge LANGUAGES C CXX ASM)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# The ReXGlue SDK (the engine) is part of this repository, in rexglue/.
+# -DREXSDK_DIR=<folder> builds against another copy of it instead.
+set(REXSDK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/rexglue" CACHE PATH "Path to the ReXGlue SDK source tree")
+if(NOT EXISTS "${REXSDK_DIR}/thirdparty/fmt/CMakeLists.txt")
+    message(FATAL_ERROR
+        "The engine's third-party code is missing under ${REXSDK_DIR}/thirdparty.\n"
+        "Fetch it with: git submodule update --init --recursive")
+endif()
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/rexglue.cmake")
+    message(FATAL_ERROR
+        "generated/ is missing. It is made from your own copy of the game:\n"
+        "see \"Building from source\" in README.md.")
+endif()
+
 include(generated/rexglue.cmake)
 
 # Sources
@@ -105,7 +119,7 @@ rexglue_setup_target(ge)
 set(GE_BUILDINFO_DIR "${CMAKE_CURRENT_BINARY_DIR}/ge_buildinfo")
 set(GE_BUILDINFO_ARGS
     "-DGAME_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
-    "-DSDK_DIR=${REXSDK_DIR}"
+    "-DSDK_DIR=${REXSDK_DIR}"  # named in the id only when it is another repository
     "-DOUT=${GE_BUILDINFO_DIR}/ge_build_info.h"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ge_buildinfo.cmake")
 file(MAKE_DIRECTORY "${GE_BUILDINFO_DIR}")

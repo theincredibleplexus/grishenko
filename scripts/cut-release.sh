@@ -12,8 +12,8 @@
 #                  in versionName, kept in the git tag).
 #   --stable       Publish as a full release (default: --prerelease).
 #   --allow-dirty  Skip the clean-working-tree check.
-#   --sdk DIR      Path to the ReXGlue SDK checkout
-#                  (default: /home/keith/Projects/GoldenEye-Recomp-rexglue).
+#   --sdk DIR      Path to another copy of the ReXGlue SDK
+#                  (default: the rexglue folder of this repository).
 #   --no-container Build-only mode: assemble the Linux amd64 bundle natively and stop —
 #                  no version-bump commit, no Android APK, no tag/push, no GitHub release.
 #                  The bundle links against THIS HOST's glibc/libstdc++ (not the release
@@ -25,7 +25,7 @@ set -euo pipefail
 VERSION=""
 PRERELEASE=1
 ALLOW_DIRTY=0
-SDK_DIR="/home/keith/Projects/GoldenEye-Recomp-rexglue"
+SDK_DIR=""
 USE_CONTAINER=1
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -46,7 +46,7 @@ VNAME="${TAG#v}"   # versionName without the leading 'v'
 # --- locate repo root -------------------------------------------------------
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-SDK_DIR="$(cd "$SDK_DIR" && pwd)"
+SDK_DIR="$(cd "${SDK_DIR:-$ROOT/rexglue}" && pwd)"
 GRADLE_PROPS="android/app/build.gradle"
 DIST="$ROOT/dist"
 
@@ -252,9 +252,13 @@ run_gate "check-build-parity.sh" "release build is missing capabilities the nati
 TARBALL="$DIST/GoldenEye-Recomp-$TAG-linux-amd64.tar.gz"
 tar -C "$BUNDLE" -czf "$TARBALL" .
 
-# --- push provenance (both repos) + tag (only now that builds succeeded) ----
+# --- push provenance + tag (only now that builds succeeded) -----------------
+# The SDK is normally the rexglue folder of this repository, so one push covers
+# it; an SDK in a repository of its own (--sdk DIR) is pushed first.
 step "Pushing commits + tag"
-git -C "$SDK_DIR" push
+if [ "$(git -C "$SDK_DIR" rev-parse --show-toplevel)" != "$(git rev-parse --show-toplevel)" ]; then
+  git -C "$SDK_DIR" push
+fi
 git push
 MAIN_SHA="$(git rev-parse --short HEAD)"
 SDK_SHA="$(git -C "$SDK_DIR" rev-parse --short HEAD)"
