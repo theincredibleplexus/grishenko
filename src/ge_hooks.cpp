@@ -2349,7 +2349,8 @@ REXCVAR_DEFINE_DOUBLE(ge_touch_opacity, 0.5, "Input",
 void ge_mouse_camera(uint8_t* base);  // defined above
 void ge_apply_ce_data_patches(uint8_t* base);  // ge_ce_patches.cpp
 // Phase-2 verification harness (defined below, next to the discovery hook, so
-// it can share dbg_safe_ld32). See docs/HANDOFF-weapon-switch-direct-call.md.
+// it can share dbg_safe_ld32). See
+// docs/design/2026-07-03-weapon-direct-switch-design.md.
 bool ge_direct_equip(PPCContext* ctx, uint8_t* base, int32_t weapon_id);
 
 // GE_NET_FLAG (byte @0x830CAEA0u, !=0 = network MP session) is declared near
@@ -2760,7 +2761,7 @@ bool ge_find_dual_partner(uint8_t* base, int32_t weapon_id, int32_t* partner_out
 
 // ===========================================================================
 // Phase-1 discovery hook (weapon direct-switch RE; spec:
-// docs/superpowers/specs/2026-07-03-weapon-direct-switch-design.md). Entry of
+// docs/design/2026-07-03-weapon-direct-switch-design.md). Entry of
 // sub_820A7508, the per-hand weapon applier -- the known bottom of the switch
 // call chain. Logs the guest caller (lr) and args so a pause-menu inventory
 // selection can be diffed against a Y-cycle switch: the first lr unique to
@@ -3190,7 +3191,7 @@ bool GeInLevel() {
 // guest globals instead of just GeInLevel()'s derived bool. Same guarded-base
 // pattern as GeInLevel() above; 0 if guest memory isn't mapped yet.
 //
-// task-6 RE hunt (full evidence: .superpowers/sdd/task-6-re-hunt.md). The
+// task-6 RE hunt. The
 // three accessors read the finalist guest globals found by the run-2 diff
 // scan over guest statics 0x82700000..0x83070000 and verified across three
 // attract cycles (run 3) plus a macro-driven real Dam mission (run 8):

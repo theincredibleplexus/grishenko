@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-11 (Ayn Thor, debug build with attribution counters; logs `out/attr-warm-ge.log`,
 `out/attr-warm2-ge.log`, `out/attr-cold-ge.log`)
-**Spec:** `docs/superpowers/specs/2026-07-10-gespike-attribution-counters-design.md`
+**Spec:** `docs/design/2026-07-10-gespike-attribution-counters-design.md`
 
 ## Protocol
 

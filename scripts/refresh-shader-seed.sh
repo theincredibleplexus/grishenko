@@ -3,7 +3,7 @@
 # Run after playing new content on the device, then commit the result.
 # The seed gives first-install users a boot-time precompile instead of
 # first-shot pipeline-compile hitches (see
-# docs/superpowers/specs/2026-07-11-shader-seed-bundling-design.md).
+# docs/design/2026-07-11-shader-seed-bundling-design.md).
 #
 # Usage: scripts/refresh-shader-seed.sh [adb-serial]
 set -euo pipefail

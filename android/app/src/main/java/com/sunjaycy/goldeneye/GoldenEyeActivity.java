@@ -624,7 +624,7 @@ public class GoldenEyeActivity extends NativeActivity {
      * runtime's cache dir, only when absent. tmp+rename so a mid-copy kill
      * can't leave a truncated file; every failure is non-fatal (the game just
      * boots seedless, as before this feature). See
-     * docs/superpowers/specs/2026-07-11-shader-seed-bundling-design.md.
+     * docs/design/2026-07-11-shader-seed-bundling-design.md.
      */
     private void seedShaderStorageFromAssets() {
         try {

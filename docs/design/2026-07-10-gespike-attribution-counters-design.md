@@ -67,7 +67,7 @@ On the Thor (debug build already installed), `ge_spike_log` is already forced on
 3. Optionally enable `perf_log_csv` via `SetFlagByName` in `GeApp::OnConfigurePaths` for one
    run to get per-frame CSV.
 4. Run `perf_report.py` on both; write a short findings note
-   (`docs/superpowers/<capture-date>-first-shot-hitch-attribution.md`, dated when the
+   (`docs/design/<capture-date>-first-shot-hitch-attribution.md`, dated when the
    capture runs) stating, per first-shot
    spike: how many µs were `gio` vs `strans` vs `pcomp` vs `texup` vs unattributed `cpexec`,
    and how the warm/cold pipeline cache changes it. That note is Phase 2B's input.

@@ -18,7 +18,7 @@
 // equipped weapon reaches it, then clears it (ClearEquipRequest). A direct
 // guest-memory write was tried and abandoned -- writing the equipped-id block
 // corrupts it and the game does not poll a "desired weapon" field (see
-// docs/HANDOFF-weapon-switch-direct-call.md). This TU no longer writes guest
+// docs/design/2026-07-03-weapon-direct-switch-design.md). This TU no longer writes guest
 // weapon state; it only reads/publishes the snapshot.
 //
 // ---------------------------------------------------------------------------

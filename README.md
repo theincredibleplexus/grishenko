@@ -1,61 +1,77 @@
-Support me on Ko-fi: https://ko-fi.com/sunjayy
+# Grishenko
 
-# GoldenEye 007 — PC Recompilation
+**GoldenEye 007 (Xbox 360 / XBLA) as a native game for Android handhelds, Windows and Linux.**
 
-A native PC port of **GoldenEye 007 (Xbox 360 / XBLA)**, built by *statically
-recompiling* the original game into C++ with the
-[ReXGlue SDK](https://github.com/jeffory/GoldenEye-Recomp-rexglue). No emulator —
-the game runs as a real native executable.
+Grishenko is a fork of [GoldenEye-Recomp](https://github.com/jeffory/GoldenEye-Recomp).
+That project *statically recompiles* the original game into C++ with the ReXGlue
+SDK, so the game runs as a real native program, with no emulator. Grishenko
+takes it further on Android: a pause menu made for a handheld, steadier sound,
+checkpoints, gyro aiming and a long list of fixes, developed and tested on an
+AYN Odin 3 Portal.
 
 > [!IMPORTANT]
-> **This repository contains _no_ game code or assets.** It is only the
-> source that wraps the game (menus, hooks, online, post-FX, build
-> config). You must find the game files yourself. This game never released publically
+> **This repository contains no game code and no game files**, and there is
+> nothing here to download and play. You build it yourself, from your own copy
+> of GoldenEye 007 (Xbox 360 / XBLA). See
+> [Game files](#game-files-what-to-supply-and-where) and
+> [Building from source](#building-from-source).
 
-## Features
+## What Grishenko adds
 
-- Runs natively on **Windows** and **Linux** — no emulator, no BIOS — with an
-  experimental **Android** (arm64) build.
-- Controller support.
-- **Online multiplayer** — host or join matches over the internet (LAN, Hamachi,
-  playit.gg, or a public server). See [Playing online](#playing-online).
-- In-game **pause / settings menu** (ESC): video, resolution, frame limit,
-  fullscreen, online setup.
-- **Post-FX** filters (brightness, contrast, saturation, vignette, presets…).
-- **Weapon quick select** — instant switching via number keys / scroll wheel on
-  PC, or a touch menu on the second screen of dual-screen Android handhelds.
-  See [Weapon quick select](#weapon-quick-select).
-- **Restored music** the Xbox 360 build shipped but never played — the 007
-  watch/pause theme, Mission Select music after a mission ends, and the
-  Control/Caverns elevator tracks. Plays from your own music banks via the
-  game's native audio system.
-- Smooth, stable 60 FPS (recompiled, with GPU-pacing fixes for the original's
-  frame timing).
+On top of what the upstream project already does
+(see [Inherited from upstream](#inherited-from-upstream)):
 
-## Download & Play
+- **A pause menu made for a handheld.** Picture, sound, controls and game
+  settings in one place, worked with the controller or by touch. Settings are
+  saved.
+- **The game stands still while the menu is open, and when you leave the app.**
+  Left in the background it rests almost completely, so Android does not close
+  it, and it carries on from where you left it. Both can be switched off.
+- **Checkpoints.** SAVE CHECKPOINT keeps a mission as it stands and LOAD
+  CHECKPOINT goes back to it. A checkpoint is kept until you start another
+  mission or quit.
+- **Steadier sound on Android**: smoother output, a volume setting, and fixes
+  for gaps and for sound that came back late after a pause.
+- **Controls**: a weapon wheel (hold Y, point, let go), stick speed, curve and
+  dead zones, rumble on Android with a strength setting, gyro aiming, and a
+  player for each controller.
+- **Picture**: resolution, sharpness, anti-aliasing and screen refresh under
+  plain names, and an option to lower the resolution when the device runs hot.
+- **Frame pacing** that rests between frames instead of keeping a processor
+  core busy.
+- **Saved games** can be exported to the Downloads folder and imported again,
+  and a screenshot can be saved from the menu.
+- **Logs you can act on**: every session starts with the app version and the
+  build it came from, and SHARE LOGS packs the logs and settings to send to
+  someone.
+- **New first-run, loading and recovery screens**, and an application id of its
+  own (`com.grishenko.goldeneye`), so it installs beside the upstream app
+  instead of replacing it.
 
-Grab the latest prebuilt release from the **[Releases](../../releases)** page
-(**Windows x64**, **Linux x86-64**, and an experimental **Android arm64-v8a**
-APK are attached), then supply your own GoldenEye 007 game files —
-see **[Game files: what to supply and where](#game-files-what-to-supply-and-where)**.
-Run `ge.exe` on Windows or `./run.sh` on Linux; on Android install the
-(debug-signed) APK.
+## Status
 
-- 🎮 **Want to play online?** Someone needs to run a server. Download it here →
-  **[GoldenEye-Recomp-Server](https://github.com/SunJaycy/GoldenEye-Recomp-Server)**
-- 🛠️ **Want to modify the engine / recompiler?** It's built on a modified ReXGlue
-  SDK (with the Linux + Android port) →
-  **[GoldenEye-Recomp-rexglue](https://github.com/jeffory/GoldenEye-Recomp-rexglue)**
+- **Version 1.0-test5**, a test build.
+- **Android**: developed and tested on one device, the AYN Odin 3 Portal
+  (Android 15, Adreno 830). It is written to work on other Android devices, but
+  none has been tried. Upstream's requirement still applies: an arm64 device
+  with a Qualcomm Adreno GPU (the renderer needs the Vulkan feature
+  `vertexPipelineStoresAndAtomics`; Mali is not supported).
+- **Windows**: builds and passes its tests. It is used here as a test bench for
+  the code shared with Android.
+- **Linux**: inherited from upstream; not built or tested in this fork.
+- **Online play** is upstream's feature. It is offered on Windows and Linux
+  only and needs a server that someone runs; Grishenko does not offer it on
+  Android.
 
 ## Game files: what to supply and where
 
-Neither this repository nor any release contains game data. You supply your own
-**GoldenEye 007 (Xbox 360 / XBLA)** dump. The port reads it from a single folder
-— the **game data root** — and expects the dump's original layout, unchanged:
+This repository contains no game data. You supply your own **GoldenEye 007
+(Xbox 360 / XBLA)** dump. The game reads it from a single folder, the **game
+data root**, and expects the dump's original layout, unchanged:
 
 ```
 <game data root>/
-├── default.xex                          ← the executable the recomp was built from
+├── default.xex                          ← the executable the game is recompiled from
 ├── music.xgs   music.xsb   music.xwb    ← XACT music banks
 ├── sfx.xgs     sfx.xsb     sfx.xwb      ← XACT sound banks
 └── files/
@@ -66,60 +82,40 @@ Neither this repository nor any release contains game data. You supply your own
     └── texture/
 ```
 
-That's **1,800 required files, ~700 MB**. If your dump unpacked into a folder
-named something like `GoldenEye 007 XBLA`, copy the **contents** of that folder
-into the game data root — not the folder itself. Don't rename or flatten
-anything; the guest looks these paths up by name (case-insensitively).
-
-### Windows and Linux
-
-The game data root defaults to an **`assets/` folder next to the executable**:
-
-```
-GoldenEye-Recomp/
-├── ge.exe                 (Windows)
-├── ge  run.sh  *.so       (Linux release bundle)
-└── assets/
-    ├── default.xex
-    ├── music.xwb   sfx.xwb   …
-    └── files/…
-```
-
-To keep the dump elsewhere, point the game at it instead:
-
-```sh
-./ge --game_data_root=/path/to/goldeneye-xbla        # any platform
-ge.exe --game_data_root=D:\Games\goldeneye-xbla      # Windows
-GE_GAME_DATA=/path/to/goldeneye-xbla ./run.sh        # Linux release bundle
-```
+That is **1,800 required files, about 700 MB**. If your dump unpacked into a
+folder named something like `GoldenEye 007 XBLA`, it is the **contents** of that
+folder that make up the game data root. Do not rename or flatten anything: the
+game looks these paths up by name (ignoring upper and lower case).
 
 ### Android
 
-No PC required. The app asks where your dump is the first time it runs:
+No PC is needed to set the game up. The app asks where your dump is the first
+time it runs:
 
-1. Copy the dump anywhere on the device with any file manager — e.g. an
+1. Copy the dump anywhere on the device with any file manager, for example to an
    `Internal storage/GoldenEye` folder. It does **not** have to go into
    `Android/data`.
-2. Launch **GoldenEye 007**, tap **Select game folder**, and grant
-   **All files access** when Android asks for it.
+2. Launch **GoldenEye 007**. The first screen has two steps: **Allow access to
+   files** (grant *All files access* when Android asks) and **Choose your game
+   folder**.
 3. Pick the folder that holds `default.xex`. (Picking its parent works too, as
    long as only one folder inside looks like a dump.)
 
-The dump is then read **in place** — nothing is copied, so leave the folder
-where it is and keep the ~700 MB free rather than spending it twice. Your
-choice is remembered in
-`Android/data/com.grishenko.goldeneye/files/user/ge_game_path.txt`; delete that
-file, or move the folder, to be asked again.
+The dump is then read **in place**. Nothing is copied, so leave the folder where
+it is. Your choice is remembered in
+`Android/data/com.grishenko.goldeneye/files/user/ge_game_path.txt`. To choose
+another folder later, use CHANGE GAME FOLDER in the pause menu, under SCREENSHOT
+AND FILES.
 
 > [!NOTE]
 > The **All files access** permission (`MANAGE_EXTERNAL_STORAGE`) is needed
 > because the game reads the dump with ordinary file calls from native code,
-> which the folder picker's own temporary access doesn't cover. It is only ever
+> which the folder picker's own temporary access does not cover. It is only ever
 > used to read the folder you selected.
 
-**Prefer to use a PC?** Stage the dump in the app's own external data directory
-instead — that needs no permission at all, and the app uses it automatically
-whenever no folder has been picked:
+**Prefer to use a PC?** Put the dump in the app's own external data folder
+instead. That needs no permission at all, and the app uses it whenever no folder
+has been picked:
 
 ```sh
 adb push <dump>/. /sdcard/Android/data/com.grishenko.goldeneye/files/
@@ -132,178 +128,260 @@ adb push <dump>/. /sdcard/Android/data/com.grishenko.goldeneye/files/
 └── files/…              ← yes: a "files" folder inside "files"
 ```
 
+### Windows and Linux
+
+The game data root defaults to an **`assets/` folder next to the executable**.
+A build from source leaves the executable under `out/build/`, so point it at
+your files instead:
+
+```sh
+GoldenEye.exe --game_data_root=C:\path\to\assets     # Windows
+./GoldenEye --game_data_root=/path/to/assets         # Linux
+```
+
 ### If files are missing
 
-The port verifies the whole manifest before it boots, so a bad install fails
-with a list instead of a crash somewhere in the game:
+The whole list of required files is checked before the game starts, so a bad
+copy fails with a list instead of a crash somewhere in the game:
 
-- **Desktop** — an error dialog naming the first few missing files.
-- **Android** — the loading screen turns into an error screen naming them, and
-  reopening the app returns you to the folder picker so you can select a
-  complete dump.
+- **Android**: the loading screen turns into an error screen naming the missing
+  files, and reopening the app returns you to the folder picker so you can
+  select a complete dump.
+- **Windows and Linux**: an error dialog naming the first few missing files.
 
 The complete list is written to `ge_missing_files.txt` in the user data folder
-(`Android/data/com.grishenko.goldeneye/files/user/` on Android). If you're
-deliberately running a non-canonical dump, `--no-ge_fatal_on_missing_file`
-downgrades the check to a warning and launches anyway.
+(`Android/data/com.grishenko.goldeneye/files/user/` on Android). If you are
+deliberately running a dump that differs from the original,
+`--no-ge_fatal_on_missing_file` turns the check into a warning.
 
-## Playing online
+## Building from source
 
-1. One person runs the **[server](https://github.com/SunJaycy/GoldenEye-Recomp-Server)**
-   and shares its address + port.
-2. Everyone opens **ESC → ONLINE** in the game, enters their **username**, the
-   **server address**, the **port**, ticks *Enable online play*, and hits
-   **Save & Restart**.
-3. Host a match; the others find and join it.
+The steps below were run on Windows 11 for this fork: the Windows game, the
+unit tests and the Android APK were all built from a fresh copy of this
+repository. The Linux commands are upstream's and have not been tried here.
 
-Because players connect *out* to the server, no port-forwarding is needed for
-joiners — only the host's server port has to be reachable.
-
-## Weapon quick select
-
-Switching weapons is **instant** — the port calls the game's own weapon-switch
-routine directly instead of cycling through the inventory, so jumping from the
-first weapon to the last takes one press. It's enabled by default and there are
-two ways to use it, depending on platform:
-
-- **PC (keyboard & mouse):**
-  - **Number keys `1`–`9`** — jump straight to the Nth weapon you're carrying
-    (in inventory order).
-  - **Mouse scroll wheel** — scroll up/down to step to the next/previous
-    carried weapon.
-- **Android (dual-screen handhelds, e.g. AYN Thor):** the bottom touch panel
-  shows a live weapon menu — every carried weapon with its ammo count, with the
-  currently equipped one highlighted. **Tap a weapon to switch to it.** The main
-  game on the top screen is unaffected. On single-screen devices the menu simply
-  doesn't appear; nothing else changes.
-
-The feature can be tuned via cvars: `ge_weapon_select_enable` turns it on/off,
-and `ge_key_wpn_next` / `ge_key_wpn_prev` rebind the next/previous keys
-(defaults `WheelUp` / `WheelDown`).
-
-## Building from source (advanced)
-
-Most people should just use the [Releases](../../releases). To build it yourself
-you need the recompiler toolchain and your own copy of the game.
-
-### Common prerequisites (all platforms)
-
-- The [ReXGlue SDK](https://github.com/jeffory/GoldenEye-Recomp-rexglue) — a local
-  checkout that provides the `rexglue` CLI + runtime. The build points at it via
-  `-DREXSDK_DIR=/path/to/GoldenEye-Recomp-rexglue`.
-- **CMake 3.25+**, a **C++23 Clang** toolchain, and **Python 3** (used by codegen).
-- Your own **GoldenEye 007 XBLA game files**, placed in `assets/`
-  ([layout](#game-files-what-to-supply-and-where)). Codegen reads
-  `assets/default.xex` from there.
-
-Every build starts with the same codegen step, run once from the repo root. It
-turns *your* game copy into recompiled C++ under `generated/`:
+### 1. Get the source
 
 ```sh
-rexglue codegen --max_jump_table_entries 2048 ge_config.toml
+git clone --recurse-submodules https://github.com/theincredibleplexus/grishenko.git
+cd grishenko
 ```
 
-The desktop builds use [CMake presets](CMakePresets.json). Each platform/arch has
-`-debug`, `-release`, and `-relwithdebinfo` variants
-(`win-amd64`, `win-arm64`, `linux-amd64`, `linux-arm64`); swap the preset name in
-the commands below to pick a different target or build type.
-
-### Linux (x86-64)
-
-- **Clang 18+** with **libc++** (`-stdlib=libc++`) — the SDK uses `std::expected` /
-  `std::jthread`. The presets invoke plain `clang` / `clang++`; if your distro
-  only ships versioned binaries (e.g. `clang-20`), either symlink them or override
-  `CMAKE_C_COMPILER` / `CMAKE_CXX_COMPILER`.
-- **Ninja** (the presets' generator).
-
-```sh
-# After running codegen above:
-cmake --preset linux-amd64-relwithdebinfo -DREXSDK_DIR=/path/to/GoldenEye-Recomp-rexglue
-cmake --build --preset linux-amd64-relwithdebinfo
-# Binary: out/build/linux-amd64-relwithdebinfo/ge  → run with ./ge
-```
-
-### Windows (x64)
-
-- **Clang** (LLVM, `clang` / `clang++`) inside a **Visual Studio (MSVC)**
-  environment — open an *x64 Native Tools* developer prompt so the MSVC headers
-  and libs are on `PATH`.
-- **Ninja** and **CMake** (both ship with the VS installer's CMake component).
-
-```bat
-:: After running codegen above, from the x64 Native Tools prompt:
-cmake --preset win-amd64-relwithdebinfo -DREXSDK_DIR=C:\path\to\GoldenEye-Recomp-rexglue
-cmake --build --preset win-amd64-relwithdebinfo
-:: Binary: out\build\win-amd64-relwithdebinfo\ge.exe
-```
-
-### Android (arm64-v8a, experimental)
-
-Builds an APK with Gradle + the NDK, which drives this same CMake. `arm64-v8a`
-only (the guest reserves a 4 GiB address space).
-
-- Android SDK + **NDK 27.1.12297006** (Vulkan-capable).
-- The ReXGlue SDK checkout, passed as `-PrexSdkDir` (default
-  `../../GoldenEye-Recomp-rexglue`).
-
-```sh
-# After running codegen above:
-cd android
-./gradlew assembleRelease -PrexSdkDir=/path/to/GoldenEye-Recomp-rexglue
-# APK: android/app/build/outputs/apk/release/
-```
-
-Install the (debug-signed) APK on a controller-equipped device. On-device
-game-asset delivery is still being wired up, and cold boot uses an auto-retry
-watchdog. See [`android/README.md`](android/README.md) for how the
-NativeActivity / Vulkan-surface shell wires together, and
-[`docs/boot-startup-race.md`](docs/boot-startup-race.md) for the boot race.
+The engine's third-party libraries are git submodules under
+`rexglue/thirdparty`. If you cloned without `--recurse-submodules`, fetch them
+with `git submodule update --init --recursive`.
 
 > [!NOTE]
-> **Continuous integration.** Every push is compile-verified on **Linux, Windows,
-> and Android** via GitHub Actions
-> ([`.github/workflows/build.yml`](.github/workflows/build.yml)): it checks the
-> hand-written engine sources against the SDK headers on all three platforms. CI
-> can't produce the final `ge` binary — that needs generated PPC code from *your*
-> own game copy.
+> **Windows and symbolic links.** One of those libraries (libmspack) uses
+> symbolic links. Git for Windows only creates them when Windows Developer Mode
+> is on and `git config --global core.symlinks true` was set **before** cloning.
+> Without that, the links are checked out as small text files and the build
+> stops with an error in `rexglue/thirdparty/libmspack/cabextract/mspack/`.
 
-source lives in [`src/`](src/):
-`ge_app` (app + window/menus glue), `ge_menu` (pause/settings menu),
-`ge_hooks` (mid-asm fixups), `ge_postfx` (filters). `ge_manifest.toml` /
-`ge_config.toml` drive the recompiler.
+### 2. What you need
+
+- **CMake 3.25+**, **Ninja**, **Python 3** and a **Clang** that knows C++23
+  (this fork is built with Clang 20).
+- **Windows**: LLVM's `clang` / `clang++`, run from a Visual Studio *x64 Native
+  Tools* prompt so the MSVC headers and libraries are found.
+- **Linux**: Clang 18 or later with **libc++**.
+- **Android**: the Android SDK with **NDK 27.1.12297006**, and **JDK 17**. Tell
+  Gradle where the SDK is, either with the `ANDROID_HOME` environment variable
+  or with a line `sdk.dir=/path/to/sdk` in `android/local.properties`.
+- Your own game files, placed in `assets/` at the top of this repository
+  ([layout](#game-files-what-to-supply-and-where)).
+
+### 3. Turn your copy of the game into C++
+
+Every build starts here. First build the recompiler, `rexglue`, which is part
+of the engine:
+
+```sh
+cd rexglue
+cmake --preset win-amd64                    # on Linux: linux-amd64
+cmake --build out/build/win-amd64 --config Release --target rexglue
+cd ..
+```
+
+Then run it once from the top of the repository. It reads `assets/default.xex`
+and writes the recompiled game to `generated/`:
+
+```bat
+:: Windows
+set REX_MAX_JUMP_TABLE_ENTRIES=2048
+rexglue\out\win-amd64\Release\rexglue.exe codegen ge_manifest.toml
+```
+
+```sh
+# Linux
+REX_MAX_JUMP_TABLE_ENTRIES=2048 rexglue/out/linux-amd64/Release/rexglue codegen ge_manifest.toml
+```
+
+`generated/` is made from the game itself. It is ignored by git on purpose:
+never commit it or share it.
+
+### 4. Build the game
+
+**Windows (x64)**
+
+```bat
+cmake --preset win-amd64-relwithdebinfo -DATOMIC_LIBRARY=kernel32
+cmake --build --preset win-amd64-relwithdebinfo
+:: out\build\win-amd64-relwithdebinfo\GoldenEye.exe
+```
+
+`-DATOMIC_LIBRARY=kernel32` is needed with LLVM's Windows toolchain: the project
+otherwise asks for a `libatomic` that this toolchain neither has nor needs.
+
+**Linux (x86-64)**
+
+```sh
+cmake --preset linux-amd64-relwithdebinfo
+cmake --build --preset linux-amd64-relwithdebinfo
+# out/build/linux-amd64-relwithdebinfo/GoldenEye
+```
+
+**Android (arm64-v8a)**
+
+Gradle drives the same CMake build through the NDK. `arm64-v8a` only: the game
+reserves a 4 GiB address space.
+
+```sh
+cd android
+./gradlew assembleDebug          # Windows: gradlew.bat assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+For a release build signed with a key of your own, create
+`android/keystore.properties` as [`docs/RELEASING.md`](docs/RELEASING.md)
+describes and run `assembleRelease`. Two options are worth knowing:
+
+- `-PappId=<id>` builds under another application id.
+- `-PbrandingDir=<folder>` names the artwork folder (below).
+
+See [`android/README.md`](android/README.md) for how the Android app is put
+together.
+
+### Your own artwork (optional)
+
+Grishenko ships no artwork. Without any, the app gets a plain icon and the
+menus use the typewriter font that comes with the source. To use your own, put
+any of these files in a folder named `branding` beside the repository (or name
+another folder with `-PbrandingDir=` for Gradle and `-DGE_BRANDING_DIR=` for
+CMake):
+
+| File | Used for |
+| --- | --- |
+| `icon-boxart-256.png` | the launcher icon (Android) |
+| `007 GoldenEye.ttf` | the display font of the menus and setup screens |
+| `logo-goldeneye-007.png` | the logo in the menus and on the setup screens |
+
+### Tests
+
+Each block starts from the top of the repository.
+
+```sh
+# The game's own rules (menu, checkpoints, pacing): builds in seconds
+cmake -S tests -B out/build/unit-tests -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++
+cmake --build out/build/unit-tests
+out/build/unit-tests/ge_unit_tests
+```
+
+```sh
+# The engine (the test program is built under rexglue/out/)
+cd rexglue
+cmake --preset win-amd64 -DREXGLUE_BUILD_TESTS=ON
+cmake --build out/build/win-amd64 --config Release --target unit_tests
+```
+
+```sh
+# The Java side of the Android app (no device needed)
+cd android
+./gradlew :app:testReleaseUnitTest
+```
+
+On Windows, 15 of the engine's tests (in `function_dispatcher`,
+`migration_scan` and `template_registry`) were already failing in the code this
+fork started from, and still are.
+
+> [!NOTE]
+> **Continuous integration.** Pushes to `main` are compile-checked on Linux,
+> Windows and Android by GitHub Actions
+> ([`.github/workflows/build.yml`](.github/workflows/build.yml)): a few of the
+> game's source files are checked against the engine's headers on all three.
+> CI cannot build the game itself, because that needs the code generated from
+> your own copy.
+
+## What is where
+
+| Folder | Holds |
+| --- | --- |
+| [`src/`](src/) | the game-specific code: hooks into the recompiled game, the pause menu (`src/menu/`), checkpoints, input, frame pacing |
+| [`android/`](android/) | the Android app: its Java shell and the Gradle build |
+| [`rexglue/`](rexglue/) | the ReXGlue SDK, which is the engine the game runs on and the recompiler, with Grishenko's changes |
+| [`tests/`](tests/) | unit tests for the game's rules (the engine's are in `rexglue/tests/`) |
+| [`docs/`](docs/) | design notes, most of them from upstream |
+
+`ge_manifest.toml` and `ge_config.toml` drive the recompiler.
+
+## Inherited from upstream
+
+Everything [GoldenEye-Recomp](https://github.com/jeffory/GoldenEye-Recomp)
+could do at the point this fork started (its v1.7.1) is still here:
+
+- Native **Windows** and **Linux** builds, with keyboard and mouse.
+- **Weapon quick select.** Switching weapons calls the game's own routine
+  directly instead of cycling through the inventory. On a PC, number keys `1`
+  to `9` jump to the Nth weapon you carry and the mouse wheel steps through
+  them. On dual-screen Android handhelds such as the AYN Thor, the second
+  screen shows a touch menu of every weapon you carry.
+- **Picture adjustments**: brightness, contrast, saturation, tint, vignette and
+  more, with saved looks.
+- **Restored music** that the Xbox 360 build shipped but never played: the
+  watch and pause theme, Mission Select music after a mission ends, and the
+  Control and Caverns elevator tracks.
+- **On-screen touch controls** on Android.
+- **Online multiplayer** on Windows and Linux. One person runs the
+  [server](https://github.com/SunJaycy/GoldenEye-Recomp-Server) and shares its
+  address; everyone enters it under ONLINE PLAY in the pause menu.
 
 ## Credits
 
-Huge thanks to **[mrfox-1](https://github.com/mrfox-1)** for the community fixes
-this build ships:
+Grishenko stands on other people's work:
 
-- **Restored native XACT music transitions** — the watch/pause theme, Mission
-  Select music, and the Control/Caverns elevator tracks. The Xbox 360 build left
-  the `music_xtrack_play` / `music_xtrack_stop` script opcodes as printf-only
-  stubs; mrfox-1 reverse-engineered the mission-music state machine and the
-  logical-cue translation table to wire them back up, so the music plays from
-  your own banks through the game's own audio system.
-  ([upstream PR #114](https://github.com/SunJaycy/GoldenEye-Recomp/pull/114))
-- **Tank turret mouse aiming** — horizontal aim while mounted, which the ordinary
-  mouse path could never do because the game rebuilds the camera yaw from the
-  turret every tick.
-  ([upstream PR #116](https://github.com/SunJaycy/GoldenEye-Recomp/pull/116))
-
-Both were adapted to this fork; the reverse-engineering behind them is theirs.
-Original work: [GoldenEye-Recomp-Watch-Music-Fix](https://github.com/mrfox-1/GoldenEye-Recomp-Watch-Music-Fix).
-
-The community DATA/code bug-fixes are from the **BeanTools / GoldenEye
-Community Edition** patch set.
+- **[SunJaycy](https://github.com/SunJaycy)**'s
+  [GoldenEye-Recomp](https://github.com/SunJaycy/GoldenEye-Recomp) is the
+  original project this all comes from. You can support them on
+  [Ko-fi](https://ko-fi.com/sunjayy).
+- **[jeffory](https://github.com/jeffory)** maintains the forks Grishenko is
+  based on: of the [game](https://github.com/jeffory/GoldenEye-Recomp) and of
+  the [SDK](https://github.com/jeffory/GoldenEye-Recomp-rexglue).
+- The **[ReXGlue SDK](https://github.com/rexglue/rexglue-sdk)** is the
+  recompiler and runtime underneath, itself derived from the
+  [Xenia](https://xenia.jp) project.
+- **[mrfox-1](https://github.com/mrfox-1)** reverse-engineered the mission-music
+  state machine that brought back the game's native music transitions
+  ([PR #114](https://github.com/SunJaycy/GoldenEye-Recomp/pull/114)), and wrote
+  tank-turret mouse aiming
+  ([PR #116](https://github.com/SunJaycy/GoldenEye-Recomp/pull/116)). Original
+  work:
+  [GoldenEye-Recomp-Watch-Music-Fix](https://github.com/mrfox-1/GoldenEye-Recomp-Watch-Music-Fix).
+- The community data and code bug fixes are from the **BeanTools / GoldenEye
+  Community Edition** patch set.
 
 ## Legal
 
-GoldenEye 007 and all related assets are property of their respective rights
-holders. This project ships **none** of that — no ROM, XEX, textures, audio, or
-recompiled game code. It only automates turning a copy *you already own* into a
-PC build. Don't ask for or share game files.
+GoldenEye 007 and everything related to it belong to their respective rights
+holders. This project ships **none** of it: no ROM, no XEX, no textures, no
+audio, no artwork and no recompiled game code. It only automates turning a copy
+*you already have* into a build you can run. Do not ask for game files here,
+and do not share them.
 
 ## License
 
-The original code in this repository is released into the **public domain**
-([The Unlicense](LICENSE)). The ReXGlue SDK it builds against has its own
-(BSD-3) license.
+The game-specific code in this repository is released into the **public
+domain** ([The Unlicense](LICENSE)). The ReXGlue SDK in [`rexglue/`](rexglue/)
+keeps its own BSD 3-Clause licence ([`rexglue/LICENSE`](rexglue/LICENSE)), and
+the third-party libraries under `rexglue/thirdparty` and `thirdparty/` keep
+theirs. The typewriter font in `resources/fonts` is Courier Prime, under the SIL
+Open Font Licence.

@@ -29,8 +29,8 @@ bool GeInLevel();
 // ge_replay.cpp's GEREPLAY PROBE line can log the underlying guest globals
 // instead of just the derived bool. Same guarded-base pattern as GeInLevel();
 // return 0 if guest memory isn't mapped yet. Safe to call from any thread.
-// task-6 RE-hunt finalists (evidence: .superpowers/sdd/task-6-re-hunt.md;
-// full semantics at the definitions in ge_hooks.cpp):
+// task-6 RE-hunt finalists (full semantics at the definitions in
+// ge_hooks.cpp):
 uint32_t GeDbgLevelFlag();  // 0x82C8681C frontend-overlay alpha (0 = attract demo playing)
 uint32_t GeDbgPlayerPtr();  // 0x8272B3A8 boot-frontend session flag (one-way 1->0)
 uint32_t GeDbgStageNum();   // 0x82F1E704 current stage number (90 = frontend; GeInLevel()'s source)

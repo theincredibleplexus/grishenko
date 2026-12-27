@@ -467,7 +467,7 @@ uint32_t g_packet = 0;
 struct BenchState {
   std::vector<int64_t> poll_ts_us;
   // Per-frame samples, not running totals: the attribution question (see
-  // docs/superpowers/specs/2026-08-05-phase0-dam-gpu-attribution-design.md)
+  // docs/design/2026-08-05-phase0-dam-gpu-attribution-design.md)
   // compares a *median* GPU frame time against a 13.5ms fixed cost, and a mean
   // would be dragged by the very hitches the analysis excludes.
   std::vector<int64_t> gpu_us;

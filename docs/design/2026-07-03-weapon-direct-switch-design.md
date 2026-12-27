@@ -2,8 +2,9 @@
 
 **Date:** 2026-07-03
 **Status:** approved design, pre-implementation
-**Prior art:** `docs/HANDOFF-weapon-scrollwheel-select.md` (shipped Y-cycle actuation),
-`docs/HANDOFF-weapon-switch-direct-call.md` (deferred RE trail this design resumes)
+**Prior art:** two handoff notes kept in the upstream repository's `docs/`:
+`HANDOFF-weapon-scrollwheel-select.md` (shipped Y-cycle actuation) and
+`HANDOFF-weapon-switch-direct-call.md` (deferred RE trail this design resumes)
 
 ## Problem
 

@@ -3,7 +3,7 @@
 **Date:** 2026-07-11
 **Repos touched:** game only (`android/`, `scripts/`; no SDK changes)
 **Status:** Approved
-**Evidence base:** `docs/superpowers/2026-07-11-first-shot-hitch-attribution.md` — the first-shot
+**Evidence base:** `docs/design/2026-07-11-first-shot-hitch-attribution.md` — the first-shot
 hitch is blocking Adreno pipeline compilation (~18ms/pipeline, worst 232ms frame); a warm
 driver cache eliminates it; the guest `.xsh`/`.xpso` storage drives a boot-time precompile.
 

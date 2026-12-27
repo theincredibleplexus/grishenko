@@ -1,33 +1,36 @@
 # GoldenEye 007 — Android (arm64) build
 
-NativeActivity shell that packages the recompiled game (`libge.so`) + the ReXGlue
-runtime (`librexruntime.so`) into an APK. Controller-driven; no touch controls.
+NativeActivity shell that packages the recompiled game (`libge.so`) and the
+ReXGlue runtime (`librexruntime.so`) into an APK. Made for a controller, with
+optional on-screen touch controls.
 
-> **Status:** the ReXGlue SDK builds end-to-end for `arm64-v8a`, and the Android
-> window/Vulkan-surface/input-loop backends are implemented. A *runnable* APK
-> additionally needs (a) the recompiled game code from your own XEX and (b) the
-> remaining runtime work tracked in the SDD plan (real fibers, content-URI fd,
-> gamepad input driver). See the project plan for the full status.
+> **Status:** runs on the AYN Odin 3 Portal (Android 15), the one device this
+> fork has been tested on. See the [main README](../README.md#status).
 
 ## Prerequisites
 
-- Android SDK + **NDK 27.1.12297006** (Vulkan-capable).
-- A local checkout of the **ReXGlue SDK**: `SunJaycy/GoldenEye-Recomp-rexglue`
-  (point `rexSdkDir` at it — default `../../GoldenEye-Recomp-rexglue`).
-- The `rexglue` CLI and **your own GoldenEye 007 XBLA XEX** (this repo ships none).
+- Android SDK + **NDK 27.1.12297006** (Vulkan-capable), and **JDK 17**.
+- The **ReXGlue SDK** is the `rexglue/` folder of this repository; nothing else
+  has to be checked out. (`-PrexSdkDir=<folder>` builds against another copy.)
+- The `rexglue` tool and **your own GoldenEye 007 XBLA XEX** (this repository
+  ships none), to make `generated/`.
 
 ## Build steps
 
 ```sh
-# 1. From the repo root: generate the recompiled game code from YOUR copy.
-rexglue codegen --max_jump_table_entries 2048 ge_config.toml   # creates generated/
+# 1. From the top of the repository: generate the recompiled game code from
+#    YOUR copy (see "Building from source" in the main README).
+REX_MAX_JUMP_TABLE_ENTRIES=2048 rexglue codegen ge_manifest.toml   # creates generated/
 
 # 2. Build the APK (CMake is driven by Gradle's externalNativeBuild).
 cd android
-./gradlew assembleRelease -PrexSdkDir=/path/to/GoldenEye-Recomp-rexglue
+./gradlew assembleDebug
 
-# APK: android/app/build/outputs/apk/release/
+# APK: android/app/build/outputs/apk/debug/
 ```
+
+`assembleRelease` needs `android/keystore.properties` to produce an APK that can
+be installed (see [`docs/RELEASING.md`](../docs/RELEASING.md)).
 
 ## How it wires together
 

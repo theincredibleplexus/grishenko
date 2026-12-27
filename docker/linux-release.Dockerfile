@@ -13,7 +13,7 @@
 # releases here instead of on the Fedora 44 host is the fix for issue #12. Do not bump the
 # base image without re-checking the floor.
 #
-# See docs/superpowers/specs/2026-08-04-linux-release-container-design.md
+# See docs/design/2026-08-04-linux-release-container-design.md
 FROM ubuntu:24.04
 
 ARG LLVM_VERSION=19
